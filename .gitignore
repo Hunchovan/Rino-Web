@@ -1,0 +1,5 @@
+/dist/
+/.flutter-web-*/
+/.legacy-flutter/
+/.next/
+/node_modules/

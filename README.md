@@ -1,30 +1,20 @@
 # Rino Web
 
-A versão web usa as telas, o tema e os serviços Flutter da pasta `../Rino`. A configuração pública do Firebase em `firebase.web.json` liga a web ao projeto existente `bookzone-544d0`.
+O site usa Next.js com App Router. A app móvel continua em `../Rino`. O catálogo, as contas, os favoritos, as avaliações e as subscrições usam o projeto Firebase configurado em `firebase.web.json`.
 
 ## Desenvolvimento
 
-Com Node.js, Flutter e Chrome instalados, executa estes comandos a partir de `rino-web`.
+Na pasta `rino-web`, execute:
 
 ```sh
+npm ci
 npm run dev
-npm run build
 ```
 
-O primeiro comando abre a aplicação no Chrome. O segundo gera os ficheiros estáticos em `dist/`. Para usar o login Google noutro domínio, adiciona esse domínio aos domínios autorizados do Firebase Authentication. Os serviços de ficheiros assinados precisam permitir pedidos a partir da origem web para leitura de EPUB e PDF e reprodução de áudio.
+O site abre em http://localhost:8080. Para testar a versão de produção, execute `npm run build` seguido de `npm run start`.
 
-## Acesso ao site
+Em localhost, `/demonstracao` abre um EPUB e uma narração de teste sem conta nem subscrição. Os resumos com texto público no catálogo permitem abrir esse texto, enquanto os ficheiros completos usam o serviço de acesso por conta. As páginas de livros oferecem amostras de teste e permitem abrir ficheiros do catálogo marcados explicitamente como gratuitos.
 
-O início, o catálogo e a pesquisa estão abertos a visitantes. Entra com a tua conta para aceder à biblioteca pessoal, ao perfil ou ao pagamento. O catálogo mostra os resumos publicados e os livros registados. A página de planos lê os preços, os descontos e o período experimental de subscription_config/settings no Firestore. Cada resumo mostra os planos que dão acesso e a opção avulsa quando tem um preço próprio.
+As páginas de livros e resumos ficam em `/livro/:id` e `/resumo/:id`. A informação técnica, as avaliações e a capa usam dados do catálogo. Os botões de leitura, áudio e pagamento dependem do conteúdo disponível e do acesso da conta.
 
-## Administração
-
-O botão **Administração** aparece para contas com a claim Firebase `admin`, um valor de acesso total reconhecido pelas regras, ou um dos seguintes papéis em `Usuarios/{uid}.role`.
-
-- `admin` ou `administrador`
-- `manager` ou `gestor`
-- `super_admin`, `super administrador`, `super-administrador` ou `super admin`
-
-As regras em `../Rino/firestore.rules` continuam a autorizar as consultas e alterações. O painel permite consultar contas, pedidos, pagamentos e cupões, criar livros, categorias e rascunhos e editar os metadados do catálogo.
-
-A versão web usa reprodução e leitura online. As notificações locais, os downloads offline da aplicação e o acesso Apple do iOS ficam disponíveis na aplicação móvel.
+O login Google requer que o domínio esteja autorizado no Firebase Authentication. Para leitura e áudio protegidos, o serviço de ficheiros assinados precisa permitir a origem do site. Os pagamentos continuam no serviço Rino de subscrição e checkout.

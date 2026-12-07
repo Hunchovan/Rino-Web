@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="pt">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rino Resumos</title>
+    <style>
+      :root {
+        --ink: #1f2933;
+        --muted: #667085;
+        --brand: #8b4513;
+        --line: #e5e7eb;
+        --paper: #fffaf2;
+        --white: #ffffff;
+        --ok: #166534;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f6f3ee;
+        color: var(--ink);
+      }
+
+      main {
+        width: min(1100px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 28px 0 56px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 48px;
+      }
+
+      .brand {
+        font-size: 24px;
+        font-weight: 900;
+      }
+
+      .method {
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: var(--white);
+        font-weight: 700;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 34px;
+        align-items: start;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(38px, 6vw, 72px);
+        line-height: 0.95;
+        letter-spacing: 0;
+      }
+
+      .lead {
+        margin: 22px 0 30px;
+        max-width: 620px;
+        font-size: 18px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+
+      .benefit {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 14px 0;
+        color: #374151;
+      }
+
+      .check {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: #fef3c7;
+        color: var(--brand);
+        font-weight: 900;
+      }
+
+      .checkout {
+        background: var(--white);
+        border-radius: 14px;
+        padding: 24px;
+        box-shadow: 0 20px 45px rgba(31, 41, 51, 0.1);
+      }
+
+      h2 {
+        margin: 0 0 18px;
+        font-size: 24px;
+      }
+
+      .plan {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px;
+        margin-bottom: 12px;
+        background: var(--white);
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .plan.selected {
+        border: 2px solid var(--brand);
+        background: var(--paper);
+      }
+
+      .plan strong {
+        display: block;
+        font-size: 17px;
+      }
+
+      .plan span {
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .badge {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: #dcfce7;
+        color: var(--ok);
+        font-size: 10px;
+        font-weight: 900;
+      }
+
+      label {
+        display: block;
+        margin: 20px 0 8px;
+        font-weight: 800;
+      }
+
+      input {
+        width: 100%;
+        min-height: 52px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 0 14px;
+        font-size: 16px;
+      }
+
+      .total {
+        display: flex;
+        justify-content: space-between;
+        align-items: end;
+        margin: 22px 0;
+      }
+
+      .price {
+        color: var(--brand);
+        font-size: 28px;
+        font-weight: 950;
+      }
+
+      button.pay {
+        width: 100%;
+        min-height: 54px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--brand);
+        color: white;
+        font-size: 16px;
+        font-weight: 900;
+        cursor: pointer;
+      }
+
+      .note {
+        margin-top: 12px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      @media (max-width: 760px) {
+        header {
+          margin-bottom: 30px;
+        }
+
+        .layout {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">Rino</div>
+        <div class="method">Pagamento M-Pesa</div>
+      </header>
+
+      <section class="layout">
+        <div>
+          <h1>Leia ideias essenciais em menos tempo</h1>
+          <p class="lead">
+            Acesso a uma biblioteca de resumos selecionados, com leitura rápida,
+            pontos-chave, áudio quando disponível e atualizações de novos títulos.
+          </p>
+          <div class="benefit"><span class="check">✓</span> Resumos objetivos e curados</div>
+          <div class="benefit"><span class="check">✓</span> Leitura em formato EPUB</div>
+          <div class="benefit"><span class="check">✓</span> Pagamento seguro via M-Pesa</div>
+        </div>
+
+        <form class="checkout" onsubmit="pay(event)">
+          <h2>Escolha o pacote</h2>
+          <button class="plan selected" type="button" data-plan="monthly" data-price="750">
+            <span><strong>Mensal</strong><span>30 dias de acesso</span></span>
+            <strong>750 MZN</strong>
+          </button>
+          <button class="plan" type="button" data-plan="yearly" data-price="7000">
+            <span><strong>Anual <em class="badge">Melhor valor</em></strong><span>365 dias de acesso</span></span>
+            <strong>7.000 MZN</strong>
+          </button>
+
+          <label for="phone">Número M-Pesa</label>
+          <input id="phone" inputmode="numeric" placeholder="84xxxxxxx" required />
+
+          <div class="total">
+            <span>Total</span>
+            <div class="price" id="total">750 MZN</div>
+          </div>
+
+          <button class="pay" type="submit">Pagar com M-Pesa</button>
+          <p class="note">
+            Será enviado um pedido de confirmação para o número informado.
+          </p>
+        </form>
+      </section>
+    </main>
+
+    <script>
+      const plans = document.querySelectorAll(".plan");
+      const total = document.querySelector("#total");
+      let selected = { plan: "monthly", price: 750 };
+
+      plans.forEach((plan) => {
+        plan.addEventListener("click", () => {
+          plans.forEach((item) => item.classList.remove("selected"));
+          plan.classList.add("selected");
+          selected = {
+            plan: plan.dataset.plan,
+            price: Number(plan.dataset.price),
+          };
+          total.textContent = `${selected.price.toLocaleString("pt-MZ")} MZN`;
+        });
+      });
+
+      async function pay(event) {
+        event.preventDefault();
+        const phone = document.querySelector("#phone").value.trim();
+
+        alert(
+          `Pedido M-Pesa preparado para ${phone}: ${selected.price.toLocaleString("pt-MZ")} MZN.`
+        );
+      }
+    </script>
+  </body>
+</html>
