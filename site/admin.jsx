@@ -5,19 +5,19 @@ import { addDoc, collection, doc, limit, onSnapshot, query, serverTimestamp, upd
 import { db } from "./firebase";
 
 const sections = [
-  ["books", "Livros", { title: "Título", author: "Autor", description: "Descrição", image: "Capa" }],
-  ["resumos", "Resumos", { bookTitle: "Título", author: "Autor", coverImage: "Capa" }],
-  ["resumos_rascunhos", "Rascunhos", { bookTitle: "Título", author: "Autor", coverImage: "Capa" }],
-  ["category", "Categorias", { name: "Nome", description: "Descrição" }],
-  ["Usuarios", "Contas"], ["Pedidos", "Pedidos"], ["Pagamentos", "Pagamentos"], ["Cupons", "Cupões"],
+  ["books", "admin.books", { title: "admin.titleField", author: "admin.author", description: "admin.description", image: "admin.cover" }],
+  ["resumos", "admin.summaries", { bookTitle: "admin.titleField", author: "admin.author", coverImage: "admin.cover" }],
+  ["resumos_rascunhos", "admin.drafts", { bookTitle: "admin.titleField", author: "admin.author", coverImage: "admin.cover" }],
+  ["category", "admin.categories", { name: "admin.nameField", description: "admin.description" }],
+  ["Usuarios", "admin.accounts"], ["Pedidos", "admin.orders"], ["Pagamentos", "admin.payments"], ["Cupons", "admin.coupons"],
 ];
 
-export default function Admin({ allowed }) {
-  if (!allowed) return <p className="notice">Área reservada às contas com acesso administrativo.</p>;
-  return <Records />;
+export default function Admin({ allowed, t }) {
+  if (!allowed) return <p className="notice">{t("admin.reserved")}</p>;
+  return <Records t={t} />;
 }
 
-function Records() {
+function Records({ t }) {
   const [selected, setSelected] = useState(0);
   const [count, setCount] = useState(30);
   const [records, setRecords] = useState(null);
@@ -42,39 +42,39 @@ function Records() {
         ...changes, createdAt: serverTimestamp(),
         ...(path === "resumos_rascunhos" ? { isDraft: true, published: false } : {}),
       });
-      setRecord(null); setMessage("Registo guardado.");
-    } catch { setMessage("Não foi possível guardar o registo."); }
+      setRecord(null); setMessage(t("admin.saved"));
+    } catch { setMessage(t("admin.saveError")); }
     finally { setSaving(false); }
   };
   return (
     <main className="detail-main">
-      <h1>Administração Rino</h1>
-      <nav className="filters" aria-label="Secções administrativas">
-        {sections.map(([, title], index) => (
-          <button key={title} disabled={saving} aria-pressed={index === selected} onClick={() => {
+      <h1>{t("admin.title")}</h1>
+      <nav className="filters" aria-label={t("admin.sections")}>
+        {sections.map(([, titleKey], index) => (
+          <button key={titleKey} disabled={saving} aria-pressed={index === selected} onClick={() => {
             setSelected(index); setCount(30); setFilter(""); setRecord(null); setMessage("");
-          }}>{title}</button>
+          }}>{t(titleKey)}</button>
         ))}
       </nav>
       <section className="panel">
         <div className="section-title">
-          <h2>{label}</h2>
-          {fields && <button className="button primary" onClick={() => setRecord({ data: {} })}>Criar registo</button>}
+          <h2>{t(label)}</h2>
+          {fields && <button className="button primary" onClick={() => setRecord({ data: {} })}>{t("admin.create")}</button>}
         </div>
-        <label>Filtrar registos<input value={filter} onChange={event => setFilter(event.target.value)} /></label>
+        <label>{t("admin.filter")}<input value={filter} onChange={event => setFilter(event.target.value)} /></label>
         {message && <p role="status">{message}</p>}
         {record && <form className="review-form" onSubmit={save} key={record.id || "new"}>
-          <h3>{record.id ? "Editar registo" : "Criar registo"}</h3>
-          {Object.entries(fields).map(([key, title], index) => <label key={key}>{title}
+          <h3>{record.id ? t("admin.edit") : t("admin.create")}</h3>
+          {Object.entries(fields).map(([key, labelKey], index) => <label key={key}>{t(labelKey)}
             {key === "description" ? <textarea name={key} defaultValue={record.data[key] || ""} />
               : <input name={key} required={index === 0} defaultValue={record.data[key] || ""} />}
           </label>)}
           <div className="actions">
-            <button className="button primary" disabled={saving}>Guardar</button>
-            <button className="button neutral" disabled={saving} type="button" onClick={() => setRecord(null)}>Cancelar</button>
+            <button className="button primary" disabled={saving}>{t("admin.save")}</button>
+            <button className="button neutral" disabled={saving} type="button" onClick={() => setRecord(null)}>{t("admin.cancel")}</button>
           </div>
         </form>}
-        {!current ? <p>A carregar…</p> : current.error ? <p>Não foi possível carregar esta secção.</p> :
+        {!current ? <p>{t("admin.loading")}</p> : current.error ? <p>{t("admin.loadError")}</p> :
           <ul className="admin-records">
             {current.entries.map(entry => {
               const data = entry.data;
@@ -83,11 +83,11 @@ function Records() {
               if (!`${title} ${facts.join(" ")}`.toLocaleLowerCase().includes(filter.toLocaleLowerCase().trim())) return null;
               return <li key={entry.id}>
                 <div><strong>{title}</strong>{facts.length > 0 && <p>{facts.join(" · ")}</p>}</div>
-                {fields && <button className="button neutral" onClick={() => setRecord(entry)}>Editar</button>}
+                {fields && <button className="button neutral" onClick={() => setRecord(entry)}>{t("admin.edit")}</button>}
               </li>;
             })}
           </ul>}
-        {current?.entries.length === count && <button className="button neutral" onClick={() => setCount(count + 30)}>Carregar mais</button>}
+        {current?.entries.length === count && <button className="button neutral" onClick={() => setCount(count + 30)}>{t("admin.loadMore")}</button>}
       </section>
     </main>
   );

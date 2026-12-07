@@ -3,3 +3,19 @@
 /.legacy-flutter/
 /.next/
 /node_modules/
+
+# Local environment files and private credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.p12
+*service-account*.json
+firebase-adminsdk*.json
+credentials*.json
+
+# Local development tooling
+/.firebase/
+/.vercel/

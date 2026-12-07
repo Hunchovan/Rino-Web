@@ -13,6 +13,7 @@ const app = getApps().length ? getApp() : initializeApp({
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 const checkout = "https://summary-rino.vercel.app";
+const summaryMediaEndpoint = "/api/resumos/read-url";
 export const termsPath = "/summary-subscriptions.html";
 export const purchaseUrl = id => `${checkout}/checkout?${new URLSearchParams({ selected: id })}`;
 export const subscriptionUrl = (uid, plan) =>
@@ -102,18 +103,30 @@ export function sourceUrl(path) {
   }
 }
 
-export async function mediaUrl(item, type, user) {
+export async function mediaUrl(item, type, user, t) {
   const path = type === "audio" ? item.audio : item.file;
   if (item.type === "livro" || path.startsWith("assets/")) return sourceUrl(path);
   if (!user) throw new Error("Inicie sessão para abrir o resumo.");
   const query = new URLSearchParams({ id: item.id, type });
-  const response = await fetch(`${checkout}/api/resumos/read-url?${query}`, {
-    headers: { Authorization: `Bearer ${await user.getIdToken()}`, Accept: "application/json" },
-    signal: AbortSignal.timeout(30000),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !sourceUrl(result.url)) {
-    throw new Error(result.error?.message || (typeof result.error === "string" && result.error) || "Não foi possível abrir o ficheiro.");
+  const token = await user.getIdToken();
+  let response;
+  try {
+    response = await fetch(`${summaryMediaEndpoint}?${query}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+      throw new Error(t("media.timeout"));
+    }
+    throw new Error(t("media.contactError"));
   }
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (result?.error?.code === "SERVICE_UNAVAILABLE") throw new Error(t("media.unavailable"));
+    if (result?.error?.code === "INVALID_RESPONSE") throw new Error(t("media.invalidResponse"));
+    throw new Error(result?.error?.message || (typeof result?.error === "string" && result.error) || t("media.openError"));
+  }
+  if (!sourceUrl(result?.url)) throw new Error(t("media.invalidResponse"));
   return sourceUrl(result.url);
 }
