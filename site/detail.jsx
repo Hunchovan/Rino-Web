@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Headphones, Heart, Library, Share2, Star, StarHalf, X } from "lucide-react";
 import { arrayRemove, arrayUnion, collection, deleteDoc, doc, increment, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
-import { dateOf, db, mediaUrl, purchaseUrl } from "./firebase";
+import { audioSource, dateOf, db, mediaUrl } from "./firebase";
 import Cover from "./cover";
 import { demoBook } from "./demo";
 
@@ -16,14 +16,11 @@ export default function Detail({ item, site }) {
   const [feedback, setFeedback] = useState("");
   const [media, setMedia] = useState(null);
   const [busy, setBusy] = useState(false);
-  const localSummaryInput = useRef(null);
   const summary = item.type === "resumo";
   const collectionName = summary ? "resumos" : "books";
   const path = `/${item.type}/${encodeURIComponent(item.id)}`;
   const login = `/login?voltar=${encodeURIComponent(path)}`;
-  const accessible = !item.demo && (item.type === "livro" || site.canAccess(item));
-  const canReadFreeBook = site.localTest && item.type === "livro" && item.hasDigitalPrice && item.price === 0 && Boolean(item.file);
-  const canHearFreeBook = site.localTest && item.type === "livro" && item.audioPrice === 0 && Boolean(item.audio);
+  const accessible = site.canAccess(item);
   const related = summary ? null : site.summaries.find(entry => entry.related && [item.id, item.documentId].includes(entry.related));
   const favoriteId = summary ? `resumo/${item.id}` : item.id;
   const favorite = site.profile.favoriteBooks?.includes(favoriteId) ?? false;
@@ -31,13 +28,13 @@ export default function Detail({ item, site }) {
   const bookSaved = site.profile.livrosBiblioteca?.includes(item.id) ?? false;
   const rating = reviews?.length ? reviews.reduce((total, review) => total + Number(review.rating), 0) / reviews.length : item.rating;
   const canRead = Boolean(item.file || item.hasFile || (summary && item.description));
-  const audioAvailable = Boolean(item.audio || item.hasAudio);
-  const publicSummaryText = summary && site.localTest && !accessible && Boolean(item.description);
+  const audio = audioSource(item, site.books);
+  const audioAvailable = Boolean(audio.path || audio.summaryId);
   const facts = [
     [t("detail.publisher"), item.publisher], [t("detail.language"), item.language], [t("detail.publication"), item.year], ["ISBN", item.isbn],
     [t("detail.pages"), item.pages], [t("detail.narrator"), item.narrator], [t("detail.category"), item.genre],
   ].filter(([, value]) => value);
-  const plans = `/planos?resumo=${encodeURIComponent(item.id)}`;
+  const plans = summary ? `/planos?resumo=${encodeURIComponent(item.id)}` : "/planos";
 
   useEffect(() => {
     if (item.demo) return;
@@ -52,8 +49,8 @@ export default function Detail({ item, site }) {
     }
   }, [summary, item.documentId, site.user]);
   useEffect(() => {
-    if (media?.localFile) return () => URL.revokeObjectURL(media.url);
-  }, [media]);
+    if (!accessible) setMedia(null);
+  }, [accessible]);
 
   const updateLibrary = async (field, id, on) => {
     if (!site.user || busy) return;
@@ -82,13 +79,13 @@ export default function Detail({ item, site }) {
     } finally { setBusy(false); }
   };
   const openMedia = async type => {
-    if (busy || (!accessible && !(type === "audio" ? canHearFreeBook : canReadFreeBook))) return;
+    if (busy || !accessible) return;
     setBusy(true); setFeedback("");
     try {
       if (type === "pdf" && !item.file && !item.hasFile && summary) {
         setMedia({ type: "text" });
       } else {
-        const url = await mediaUrl(item, type, site.user, t);
+        const url = await mediaUrl(item, type, site.user, t, audio);
         if (!url) throw new Error(t("detail.fileUnavailable"));
         const readingFormat = (item.file || url).split(/[?#]/)[0].toLowerCase().endsWith(".pdf") ? "pdf" : "epub";
         setMedia({ url, type: type === "audio" ? "audio" : readingFormat });
@@ -97,28 +94,12 @@ export default function Detail({ item, site }) {
     finally { setBusy(false); }
   };
   const openDemo = type => {
-    if (!site.localTest) return;
+    if (!site.localTest || !accessible) return;
     setMedia({
       type,
       url: type === "audio" ? `/${demoBook.audio}` : `/${demoBook.file}`,
       sample: true,
     });
-  };
-  const openLocalSummary = async event => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!site.localTest || !summary || !file) return;
-    const extension = file.name.toLowerCase().split(".").pop();
-    const header = new Uint8Array(await file.slice(0, 5).arrayBuffer());
-    const isPdf = extension === "pdf" && new TextDecoder().decode(header) === "%PDF-";
-    const isEpub = extension === "epub" && header[0] === 0x50 && header[1] === 0x4b;
-    if (!isPdf && !isEpub) {
-      setFeedback(t("detail.invalidFile"));
-      return;
-    }
-    setFeedback("");
-    const blob = new Blob([file], { type: isPdf ? "application/pdf" : "application/epub+zip" });
-    setMedia({ type: isPdf ? "pdf" : "epub", url: URL.createObjectURL(blob), localFile: true });
   };
   const share = async () => {
     try {
@@ -137,7 +118,7 @@ export default function Detail({ item, site }) {
             {related && <span className={`tag ${site.canAccess(related) ? "free" : ""}`}>{site.canAccess(related) ? t("detail.summaryAvailable") : t("detail.withSummary")}</span>}</div>
             <h1>{item.title}</h1>{item.author && <p className="byline">por {item.author}</p>}
           </div>
-          {!item.demo && (site.user ? <button className={`icon-button favorite ${favorite ? "is-favorite" : ""}`} disabled={busy} aria-pressed={favorite}
+          {!item.demo && (site.user ? <button className={`icon-button favorite ${summary ? "summary-favorite" : ""} ${favorite ? "is-favorite" : ""}`} disabled={busy} aria-pressed={favorite}
             aria-label={favorite ? t("detail.removeFavorite") : t("detail.addFavorite")}
             onClick={() => updateLibrary("favoriteBooks", favoriteId, !favorite)}><Heart size={22} fill={favorite ? "currentColor" : "none"} /></button>
             : <Link className="icon-button favorite" aria-label={t("detail.signInFavorite")} href={login}><Heart size={22} /></Link>)}
@@ -149,38 +130,23 @@ export default function Detail({ item, site }) {
           {item.audioDuration > 0 && <span>{t("detail.audioDuration", { duration: `${Math.floor(item.audioDuration / 60) ? `${Math.floor(item.audioDuration / 60)}h ` : ""}${item.audioDuration % 60}m` })}</span>}
           {summary && item.readingTime > 0 && <span>{t("detail.summaryDuration", { count: Math.max(1, Math.round(item.readingTime * 60)) })}</span>}
         </div>
-        {item.description && <p className="detail-description">{summary ? item.description.slice(0, 550) + (item.description.length > 550 ? "…" : "") : item.description}</p>}
+        {item.description && (!summary || accessible) && <p className="detail-description">{summary ? item.description.slice(0, 550) + (item.description.length > 550 ? "…" : "") : item.description}</p>}
         <div className="actions detail-actions">
-          {((accessible || canReadFreeBook) && canRead) && <button className="button primary" disabled={busy} onClick={() => openMedia("pdf")}><BookOpen size={20} />{summary ? t("detail.readSummary") : t("detail.readEbook")}</button>}
-          {((accessible || canHearFreeBook) && audioAvailable) && <button className="button gold" disabled={busy} onClick={() => openMedia("audio")}><Headphones size={20} />{summary ? t("detail.listenSummary") : t("detail.listenAudiobook")}</button>}
-          {item.demo && <>
+          {accessible && !item.demo && canRead && <button className="button primary" disabled={busy} onClick={() => openMedia("pdf")}><BookOpen size={20} />{summary ? t("detail.readSummary") : t("detail.readEbook")}</button>}
+          {accessible && !item.demo && audioAvailable && <button className="button gold" disabled={busy} onClick={() => openMedia("audio")}><Headphones size={20} />{summary ? t("detail.listenSummary") : t("detail.listenAudiobook")}</button>}
+          {item.demo && accessible && <>
             <button className="button primary" onClick={() => openDemo("epub")}><BookOpen size={20} />{t("detail.readEbook")}</button>
             <button className="button gold" onClick={() => openDemo("audio")}><Headphones size={20} />{t("detail.listenAudiobook")}</button>
           </>}
           {related && <Link className="button neutral" href={`/resumo/${encodeURIComponent(related.id)}`}><FileText size={20} />{t("detail.readSummary")}</Link>}
-          {publicSummaryText && <button className="button primary" onClick={() => setMedia({ type: "text", publicPreview: true })}>
-            <FileText size={20} />{t("detail.readPublicText")}
-          </button>}
-          {summary && site.localTest && !accessible && <>
-            <input type="file" hidden ref={localSummaryInput} accept=".epub,.pdf" onChange={openLocalSummary} />
-            <button className="button neutral" onClick={() => localSummaryInput.current?.click()}>
-              <BookOpen size={20} />{t("detail.openLocalFile")}
-            </button>
-          </>}
-          {!item.demo && !accessible && !canReadFreeBook && (summary
-            ? <Link className={`button ${publicSummaryText ? "neutral" : "primary"}`} href={site.user ? plans : login}>
-              <BookOpen size={20} />{site.user ? t("detail.accessOptions") : t("detail.signInReadFull")}
-            </Link>
-            : <a className="button primary" href={!site.user ? login : purchaseUrl(item.id)}><BookOpen size={20} />{!site.user ? t("detail.signInAccess") : t("detail.buyEbook")}</a>)}
-          {site.user && accessible && (summary || item.price === 0) && <button className="button neutral" disabled={busy}
+          {!accessible && <Link className="button primary" href={site.user ? plans : login}>
+            <BookOpen size={20} />{site.user ? t("detail.accessOptions") : t("detail.signInAccess")}
+          </Link>}
+          {!item.demo && site.user && (summary ? accessible : item.price === 0) && <button className="button neutral" disabled={busy}
             onClick={() => updateLibrary(summary ? "resumosBiblioteca" : "livrosBiblioteca", item.id, !(summary ? saved : bookSaved))}>
             <Library size={18} />{(summary ? saved : bookSaved) ? t("detail.removeLibrary") : t("detail.addLibrary")}</button>}
           {!item.demo && <button className="icon-button" aria-label={t("detail.share")} title={t("detail.share")} onClick={share}><Share2 size={18} /></button>}
         </div>
-        {site.localTest && !summary && !item.demo && !accessible && <div className="actions">
-          {!canReadFreeBook && <button className="button neutral" onClick={() => openDemo("epub")}><BookOpen size={18} />{t("detail.tryReader")}</button>}
-          {!canHearFreeBook && <button className="button neutral" onClick={() => openDemo("audio")}><Headphones size={18} />{t("detail.tryAudio")}</button>}
-        </div>}
         {feedback && <p role="status">{feedback}</p>}
       </div>
     </section>
@@ -197,7 +163,7 @@ export default function Detail({ item, site }) {
         {summary && accessible && item.highlights.length > 0 && <><h3>{t("detail.keyPoints")}</h3><ul>{item.highlights.map((point, index) => <li key={index}>{point}</li>)}</ul></>}
       </aside>
     </div>}
-    {media && <MediaDialog media={media} item={media.sample ? demoBook : item} userId={site.user?.uid} onClose={() => setMedia(null)} t={t} />}
+    {accessible && media && <MediaDialog media={media} item={media.sample ? demoBook : item} userId={site.user?.uid} onClose={() => setMedia(null)} t={t} />}
   </main>;
 }
 
@@ -208,6 +174,7 @@ function ReviewForm({ item, collectionName, user, previous, login, t }) {
   const [comment, setComment] = useState(null);
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
+  const selectedRating = Number(rating ?? previous?.rating ?? 0);
   const kind = item.type === "resumo" ? "summary" : "book";
   const reference = user ? doc(db, collectionName, item.documentId, "reviews", user.uid) : null;
   const startReview = () => {
@@ -222,7 +189,7 @@ function ReviewForm({ item, collectionName, user, previous, login, t }) {
     event.preventDefault();
     if (!startReview()) return;
     const text = (comment ?? previous?.comment ?? "").trim();
-    if (!text) return;
+    if (!text || selectedRating < 1 || selectedRating > 5) return;
     setSaving(true);
     try {
       await runTransaction(db, async transaction => {
@@ -231,7 +198,7 @@ function ReviewForm({ item, collectionName, user, previous, login, t }) {
           [`${kind}Id`]: item.documentId, [`${kind}Title`]: item.title,
           userId: user.uid, userName: user.displayName || user.email || t("review.reader"),
           userEmail: user.email, userPhotoUrl: user.photoURL,
-          rating: Number(rating ?? previous?.rating ?? 5), comment: text,
+          rating: selectedRating, comment: text,
           createdAt: current.data()?.createdAt || serverTimestamp(), updatedAt: serverTimestamp(),
         }, { merge: true });
       });
@@ -240,8 +207,18 @@ function ReviewForm({ item, collectionName, user, previous, login, t }) {
     finally { setSaving(false); }
   };
   return <form className="review-form" onSubmit={submit}><h3>{previous ? t("review.edit") : t("review.write")}</h3>
-    <label>{t("review.rating")}<select value={rating ?? previous?.rating ?? 5} onChange={event => setRating(event.target.value)}>
-      {[5, 4, 3, 2, 1].map(value => <option key={value} value={value}>{value} ★</option>)}</select></label>
+    <fieldset className="rating-picker" disabled={saving || user === undefined}>
+      <legend>{t("review.rating")}</legend>
+      <div className="rating-options">
+        {[1, 2, 3, 4, 5].map(value => <label className="rating-option" key={value}>
+          <input type="radio" name="review-rating" value={value} required checked={selectedRating === value}
+            aria-label={t("detail.ratingLabel", { score: value })}
+            onClick={event => { if (!startReview()) event.preventDefault(); }}
+            onChange={() => { if (user) setRating(value); }} />
+          <Star size={26} aria-hidden="true" className={value <= selectedRating ? "star-filled" : "star-empty"} />
+        </label>)}
+      </div>
+    </fieldset>
     <label>{t("review.comment")}<textarea required maxLength={1000} placeholder={t("review.placeholder")}
       disabled={user === undefined} value={comment ?? previous?.comment ?? ""} onClick={startReview}
       onBeforeInput={event => { if (!startReview()) event.preventDefault(); }}
@@ -383,7 +360,6 @@ function MediaDialog({ media, item, userId, onClose, t }) {
         {Math.floor(mark / 60)}:{String(mark % 60).padStart(2, "0")}</button>)}</aside>}
     </div>}
     {media.type === "text" && <article className="summary-reader">
-      {media.publicPreview && <p className="tag">{t("media.publicText")}</p>}
       {item.description.split(/\n+/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
     </article>}
     {media.type === "pdf" && <iframe className="reader" src={media.url} title={item.title} />}

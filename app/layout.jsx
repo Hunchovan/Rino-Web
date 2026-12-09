@@ -1,4 +1,5 @@
 import "./site.css";
+import Rino from "../site/rino";
 
 export const metadata = {
   title: "RINO — Livros, resumos e audiolivros",
@@ -7,5 +8,5 @@ export const metadata = {
 };
 
 export default function Layout({ children }) {
-  return <html lang="pt"><body>{children}</body></html>;
+  return <html lang="pt"><body><Rino />{children}</body></html>;
 }

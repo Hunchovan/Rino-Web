@@ -1,4 +1,12 @@
 {
+  "plans.current": "Piano attuale",
+  "plans.fullAccess": "Accesso completo",
+  "library.emptyTitle": "La tua biblioteca è vuota",
+  "library.emptyInstructions": "Apri un libro gratuito nel catalogo e scegli « Aggiungi alla biblioteca ». Qui troverai anche i libri che acquisti.",
+  "profile.editName": "Modifica nome",
+  "profile.cancelEdit": "Annulla",
+  "profile.security": "Sicurezza",
+  "profile.shortcuts": "Scorciatoie del profilo",
   "language": "Lingua",
   "brand.home": "Rino — pagina iniziale",
   "nav.primary": "Navigazione principale",

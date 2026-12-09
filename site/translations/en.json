@@ -1,4 +1,12 @@
 {
+  "plans.current": "Current plan",
+  "plans.fullAccess": "Full access",
+  "library.emptyTitle": "Your library is empty",
+  "library.emptyInstructions": "Open a free book in the catalog and select Add to library. Books you buy will also appear here.",
+  "profile.editName": "Edit name",
+  "profile.cancelEdit": "Cancel",
+  "profile.security": "Security",
+  "profile.shortcuts": "Profile shortcuts",
   "language": "Language",
   "brand.home": "Rino — home page",
   "nav.primary": "Main navigation",

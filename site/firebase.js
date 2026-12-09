@@ -2,12 +2,15 @@ import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import config from "../firebase.web.json";
+import { dateOf, firebaseProjectId } from "./subscription.mjs";
+
+export { activeSubscription, dateOf, hasMediaSubscription } from "./subscription.mjs";
 
 const app = getApps().length ? getApp() : initializeApp({
   apiKey: config.RINO_FIREBASE_API_KEY,
   appId: config.RINO_FIREBASE_APP_ID,
   authDomain: config.RINO_FIREBASE_AUTH_DOMAIN,
-  projectId: "bookzone-544d0",
+  projectId: firebaseProjectId,
 });
 
 export const auth = getAuth(app);
@@ -19,7 +22,6 @@ export const purchaseUrl = id => `${checkout}/checkout?${new URLSearchParams({ s
 export const subscriptionUrl = (uid, plan) =>
   `${checkout}/subscription?${new URLSearchParams(plan ? { uid, plan } : { uid })}`;
 
-export const dateOf = value => value?.toDate?.() ?? (value ? new Date(value) : null);
 const first = (data, ...names) => names.map(key => data[key]).find(value => value != null && value !== "");
 const str = (data, ...names) => String(first(data, ...names) ?? "").trim();
 const list = value => Array.isArray(value) ? value : [];
@@ -82,15 +84,15 @@ export function purchaseIds(documents) {
   return { books, summaries };
 }
 
-export function supportsPlan(item, plan) {
+export function normalizePlanId(plan) {
   const normalized = String(plan || "").trim().toLowerCase();
   const aliases = { monthly: "mensal", quarterly: "trimestral", annual: "anual", yearly: "anual" };
-  return !item.plans.length || item.plans.includes(aliases[normalized] || normalized);
+  return Object.hasOwn(aliases, normalized) ? aliases[normalized] : normalized;
 }
-export const activeSubscription = (profile, kind) =>
-  profile[`has${kind[0].toUpperCase()}${kind.slice(1)}Subscription`] === true &&
-  String(profile[`${kind}SubscriptionStatus`]).toLowerCase() === "active" &&
-  dateOf(profile[`${kind}SubscriptionEnd`]) > new Date();
+
+export function supportsPlan(item, plan) {
+  return !item.plans.length || item.plans.includes(normalizePlanId(plan));
+}
 
 export function sourceUrl(path) {
   if (!path) return "";
@@ -103,11 +105,27 @@ export function sourceUrl(path) {
   }
 }
 
-export async function mediaUrl(item, type, user, t) {
-  const path = type === "audio" ? item.audio : item.file;
-  if (item.type === "livro" || path.startsWith("assets/")) return sourceUrl(path);
+export function audioSource(item, books) {
+  if (item.type === "livro") return { path: item.audio };
+  if (item.hasAudio || (item.audio && !item.audio.startsWith("assets/"))) {
+    return { summaryId: item.id };
+  }
+
+  const book = (item.related && books.find(book => [book.id, book.documentId].includes(item.related)))
+    || books.find(book => book.title === item.title);
+  const bookAudio = book?.audio;
+  return {
+    path: bookAudio && !bookAudio.startsWith("assets/") ? bookAudio : item.audio || bookAudio,
+  };
+}
+
+export async function mediaUrl(item, type, user, t, audio) {
+  if (type === "audio" && !audio.summaryId) return sourceUrl(audio.path);
+  if (type === "pdf" && (item.type === "livro" || item.file.startsWith("assets/"))) {
+    return sourceUrl(item.file);
+  }
   if (!user) throw new Error("Inicie sessão para abrir o resumo.");
-  const query = new URLSearchParams({ id: item.id, type });
+  const query = new URLSearchParams({ id: type === "audio" ? audio.summaryId : item.id, type });
   const token = await user.getIdToken();
   let response;
   try {

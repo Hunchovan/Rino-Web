@@ -1,4 +1,12 @@
 {
+  "plans.current": "الخطة الحالية",
+  "plans.fullAccess": "وصول كامل",
+  "library.emptyTitle": "مكتبتك فارغة",
+  "library.emptyInstructions": "افتح كتابًا مجانيًا من الفهرس واختر «إضافة إلى المكتبة». ستظهر هنا أيضًا الكتب التي تشتريها.",
+  "profile.editName": "تعديل الاسم",
+  "profile.cancelEdit": "إلغاء",
+  "profile.security": "الأمان",
+  "profile.shortcuts": "اختصارات الملف الشخصي",
   "language": "اللغة",
   "brand.home": "Rino — الصفحة الرئيسية",
   "nav.primary": "التنقل الرئيسي",
