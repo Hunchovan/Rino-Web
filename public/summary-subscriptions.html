@@ -6,6 +6,7 @@
     <title>Rino Resumos</title>
     <style>
       :root {
+        color-scheme: light;
         --ink: #1f2933;
         --muted: #667085;
         --brand: #8b4513;
@@ -13,6 +14,29 @@
         --paper: #fffaf2;
         --white: #ffffff;
         --ok: #166534;
+        --background: #f6f3ee;
+        --benefit: #374151;
+        --button-ink: #ffffff;
+        --check: #fef3c7;
+        --badge: #dcfce7;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --ink: #f2f0eb;
+          --muted: #b9b3aa;
+          --brand: #e0ac77;
+          --line: #403a34;
+          --paper: #312720;
+          --white: #221e1b;
+          --ok: #9bdfaa;
+          --background: #171513;
+          --benefit: #dbd4cc;
+          --button-ink: #1c1712;
+          --check: #433322;
+          --badge: #20382a;
+        }
       }
 
       * {
@@ -22,7 +46,7 @@
       body {
         margin: 0;
         font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        background: #f6f3ee;
+        background: var(--background);
         color: var(--ink);
       }
 
@@ -79,7 +103,7 @@
         align-items: center;
         gap: 12px;
         margin: 14px 0;
-        color: #374151;
+        color: var(--benefit);
       }
 
       .check {
@@ -88,7 +112,7 @@
         border-radius: 50%;
         display: grid;
         place-items: center;
-        background: #fef3c7;
+        background: var(--check);
         color: var(--brand);
         font-weight: 900;
       }
@@ -116,6 +140,7 @@
         padding: 16px;
         margin-bottom: 12px;
         background: var(--white);
+        color: var(--ink);
         cursor: pointer;
         text-align: left;
       }
@@ -140,7 +165,7 @@
         margin-left: 8px;
         padding: 3px 8px;
         border-radius: 999px;
-        background: #dcfce7;
+        background: var(--badge);
         color: var(--ok);
         font-size: 10px;
         font-weight: 900;
@@ -180,7 +205,7 @@
         border: 0;
         border-radius: 10px;
         background: var(--brand);
-        color: white;
+        color: var(--button-ink);
         font-size: 16px;
         font-weight: 900;
         cursor: pointer;

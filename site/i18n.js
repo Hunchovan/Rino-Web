@@ -14,7 +14,15 @@ export const supportedLanguages = [
 
 const dictionaries = { ar, en, fr, it, pt };
 
+export function preferredLanguage(languages) {
+  for (const locale of languages) {
+    const code = locale.toLowerCase().split(/[-_]/)[0];
+    if (supportedLanguages.some(language => language.code === code)) return code;
+  }
+  return "en";
+}
+
 export function translate(language, key, values = {}) {
-  const message = dictionaries[language]?.[key] ?? dictionaries.pt[key] ?? key;
+  const message = dictionaries[language]?.[key] ?? dictionaries.en[key] ?? dictionaries.pt[key] ?? key;
   return message.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? `{${name}}`));
 }

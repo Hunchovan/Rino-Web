@@ -1,6 +1,7 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { getFunctions, httpsCallable } from "firebase/functions";
 import config from "../firebase.web.json";
 import { dateOf, firebaseProjectId } from "./subscription.mjs";
 
@@ -15,6 +16,7 @@ const app = getApps().length ? getApp() : initializeApp({
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+const functions = getFunctions(app, "us-central1");
 const checkout = "https://summary-rino.vercel.app";
 const summaryMediaEndpoint = "/api/resumos/read-url";
 export const termsPath = "/summary-subscriptions.html";
@@ -55,6 +57,8 @@ export function catalogItem(snapshot, type) {
     plans: list(first(data, "planoIds", "planIds")).map(plan => String(plan).trim().toLowerCase()),
     related: str(data, "bookId", "idLivro"),
     audio: str(data, "audioPath", "audioUrl", "audioFile", "urlAudio"),
+    uploadedAudio: data.hasUploadedAudio === true,
+    uploadedEpub: data.hasUploadedEpub === true,
     audioDuration: Number(data.audioDuration) || 0,
     narrator: str(data, "audioNarrator"),
     readingTime: Number(first(data, "estimatedReadingTime", "readingTime")) || 0,
@@ -91,7 +95,8 @@ export function normalizePlanId(plan) {
 }
 
 export function supportsPlan(item, plan) {
-  return !item.plans.length || item.plans.includes(normalizePlanId(plan));
+  const plans = (item.plans || []).map(normalizePlanId).filter(Boolean);
+  return !plans.length || plans.includes(normalizePlanId(plan));
 }
 
 export function sourceUrl(path) {
@@ -106,20 +111,42 @@ export function sourceUrl(path) {
 }
 
 export function audioSource(item, books) {
-  if (item.type === "livro") return { path: item.audio };
+  if (item.type === "livro") return item.uploadedAudio ? { bookId: item.documentId, book: item } : { path: item.audio };
   if (item.hasAudio || (item.audio && !item.audio.startsWith("assets/"))) {
     return { summaryId: item.id };
   }
 
   const book = (item.related && books.find(book => [book.id, book.documentId].includes(item.related)))
     || books.find(book => book.title === item.title);
+  if (book?.uploadedAudio) return { bookId: book.documentId, book };
   const bookAudio = book?.audio;
-  return {
-    path: bookAudio && !bookAudio.startsWith("assets/") ? bookAudio : item.audio || bookAudio,
-  };
+  if (bookAudio && (!item.audio || !bookAudio.startsWith("assets/"))) return { path: bookAudio, book };
+  return { path: item.audio };
 }
 
+export async function uploadBookFiles(bookId, files) {
+  const prepare = httpsCallable(functions, "prepareBookUpload");
+  const results = await Promise.all(Object.entries(files).map(async ([kind, file]) => {
+    const extension = file.name.split(".").pop().toLowerCase();
+    const { data } = await prepare({ bookId, kind, extension, size: file.size });
+    const result = await fetch(data.url, { method: "PUT", body: file, headers: { "Content-Type": data.contentType } });
+    if (!result.ok) throw new Error("Upload failed");
+    return [kind, data.key];
+  }));
+  return Object.fromEntries(results);
+}
+
+export const attachBookFiles = (bookId, files, changes, create) =>
+  httpsCallable(functions, "attachBookFiles")({ bookId, files, changes, create });
+
 export async function mediaUrl(item, type, user, t, audio) {
+  const bookId = type === "audio" ? audio.bookId : item.type === "livro" && item.uploadedEpub && item.documentId;
+  if (bookId) {
+    const result = await httpsCallable(functions, "getBookMedia")({ bookId, kind: type === "audio" ? "audio" : "epub" });
+    const url = sourceUrl(result.data?.url);
+    if (!url) throw new Error(t("media.invalidResponse"));
+    return url;
+  }
   if (type === "audio" && !audio.summaryId) return sourceUrl(audio.path);
   if (type === "pdf" && (item.type === "livro" || item.file.startsWith("assets/"))) {
     return sourceUrl(item.file);

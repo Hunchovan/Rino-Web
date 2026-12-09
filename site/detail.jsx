@@ -27,9 +27,10 @@ export default function Detail({ item, site }) {
   const saved = site.profile.resumosBiblioteca?.includes(item.id) ?? false;
   const bookSaved = site.profile.livrosBiblioteca?.includes(item.id) ?? false;
   const rating = reviews?.length ? reviews.reduce((total, review) => total + Number(review.rating), 0) / reviews.length : item.rating;
-  const canRead = Boolean(item.file || item.hasFile || (summary && item.description));
+  const canRead = Boolean(item.file || item.hasFile || item.uploadedEpub || (summary && item.description));
   const audio = audioSource(item, site.books);
-  const audioAvailable = Boolean(audio.path || audio.summaryId);
+  const audioAvailable = Boolean(audio.path || audio.summaryId || audio.bookId);
+  const audioAccessible = accessible && (!audio.book || site.canAccess(audio.book));
   const facts = [
     [t("detail.publisher"), item.publisher], [t("detail.language"), item.language], [t("detail.publication"), item.year], ["ISBN", item.isbn],
     [t("detail.pages"), item.pages], [t("detail.narrator"), item.narrator], [t("detail.category"), item.genre],
@@ -49,8 +50,8 @@ export default function Detail({ item, site }) {
     }
   }, [summary, item.documentId, site.user]);
   useEffect(() => {
-    if (!accessible) setMedia(null);
-  }, [accessible]);
+    if (!accessible || (media?.type === "audio" && !audioAccessible)) setMedia(null);
+  }, [accessible, audioAccessible, media?.type]);
 
   const updateLibrary = async (field, id, on) => {
     if (!site.user || busy) return;
@@ -79,7 +80,7 @@ export default function Detail({ item, site }) {
     } finally { setBusy(false); }
   };
   const openMedia = async type => {
-    if (busy || !accessible) return;
+    if (busy || !accessible || (type === "audio" && !audioAccessible)) return;
     setBusy(true); setFeedback("");
     try {
       if (type === "pdf" && !item.file && !item.hasFile && summary) {
@@ -87,7 +88,7 @@ export default function Detail({ item, site }) {
       } else {
         const url = await mediaUrl(item, type, site.user, t, audio);
         if (!url) throw new Error(t("detail.fileUnavailable"));
-        const readingFormat = (item.file || url).split(/[?#]/)[0].toLowerCase().endsWith(".pdf") ? "pdf" : "epub";
+        const readingFormat = !item.uploadedEpub && (item.file || url).split(/[?#]/)[0].toLowerCase().endsWith(".pdf") ? "pdf" : "epub";
         setMedia({ url, type: type === "audio" ? "audio" : readingFormat });
       }
     } catch (error) { setFeedback(error.message || t("detail.contentError")); }
@@ -133,7 +134,7 @@ export default function Detail({ item, site }) {
         {item.description && (!summary || accessible) && <p className="detail-description">{summary ? item.description.slice(0, 550) + (item.description.length > 550 ? "…" : "") : item.description}</p>}
         <div className="actions detail-actions">
           {accessible && !item.demo && canRead && <button className="button primary" disabled={busy} onClick={() => openMedia("pdf")}><BookOpen size={20} />{summary ? t("detail.readSummary") : t("detail.readEbook")}</button>}
-          {accessible && !item.demo && audioAvailable && <button className="button gold" disabled={busy} onClick={() => openMedia("audio")}><Headphones size={20} />{summary ? t("detail.listenSummary") : t("detail.listenAudiobook")}</button>}
+          {audioAccessible && !item.demo && audioAvailable && <button className="button gold" disabled={busy} onClick={() => openMedia("audio")}><Headphones size={20} />{summary ? t("detail.listenSummary") : t("detail.listenAudiobook")}</button>}
           {item.demo && accessible && <>
             <button className="button primary" onClick={() => openDemo("epub")}><BookOpen size={20} />{t("detail.readEbook")}</button>
             <button className="button gold" onClick={() => openDemo("audio")}><Headphones size={20} />{t("detail.listenAudiobook")}</button>
@@ -163,7 +164,8 @@ export default function Detail({ item, site }) {
         {summary && accessible && item.highlights.length > 0 && <><h3>{t("detail.keyPoints")}</h3><ul>{item.highlights.map((point, index) => <li key={index}>{point}</li>)}</ul></>}
       </aside>
     </div>}
-    {accessible && media && <MediaDialog media={media} item={media.sample ? demoBook : item} userId={site.user?.uid} onClose={() => setMedia(null)} t={t} />}
+    {accessible && media && (media.type !== "audio" || audioAccessible) &&
+      <MediaDialog media={media} item={media.sample ? demoBook : item} userId={site.user?.uid} onClose={() => setMedia(null)} t={t} />}
   </main>;
 }
 

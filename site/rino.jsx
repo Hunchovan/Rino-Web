@@ -4,17 +4,19 @@ import Link from "next/link";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, Compass, Contrast, FileText, Headphones, Heart, Languages, Library, LogOut, Menu, Pencil, Search, UserRound, Award, Shield, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Compass, FileText, Headphones, Heart, Languages, Library, LockKeyhole, LogOut, Menu, Pencil, Search, UserRound, Award, Shield, X } from "lucide-react";
 import { browserLocalPersistence, browserSessionPersistence, createUserWithEmailAndPassword, GoogleAuthProvider, onAuthStateChanged, sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword, signInWithPopup, signOut, updateProfile } from "firebase/auth";
-import { collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, onSnapshot, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
 import { activeSubscription, audioSource, auth, catalogItem, db, hasMediaSubscription, normalizePlanId, purchaseIds, purchaseUrl, subscriptionUrl, supportsPlan, termsPath } from "./firebase";
-import { supportedLanguages, translate } from "./i18n";
+import { preferredLanguage, supportedLanguages, translate } from "./i18n";
+import { searchCatalog } from "./catalog-search.mjs";
 import Detail from "./detail";
 import Cover from "./cover";
 import Admin from "./admin";
 import { demoBook } from "./demo";
 import booksIllustration from "../assets/books.png";
 import subscriptionIllustration from "../assets/sub.png";
+import logoutIllustration from "../assets/allert.webp";
 
 const navigation = [
   ["nav.discover", "/", Compass], ["nav.search", "/pesquisa", Search],
@@ -41,15 +43,20 @@ function useSite() {
   const [user, setUser] = useState(undefined);
   const [catalog, setCatalog] = useState({});
   const [account, setAccount] = useState(emptyAccount);
-  const [theme, setTheme] = useState("light");
   const [claims, setClaims] = useState(null);
   const [localTest, setLocalTest] = useState(false);
-  const [language, setLanguage] = useState("pt");
+  const [deviceLanguage, setDeviceLanguage] = useState("en");
+  const [languageOverride, setLanguageOverride] = useState("");
+  const language = languageOverride || deviceLanguage;
   useEffect(() => {
     setLocalTest(["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
-    setTheme(localStorage.getItem("rino-web-theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+    const syncLanguage = () => setDeviceLanguage(preferredLanguage(
+      navigator.languages?.length ? navigator.languages : [navigator.language || "en"],
+    ));
+    syncLanguage();
+    window.addEventListener("languagechange", syncLanguage);
     const savedLanguage = localStorage.getItem("rino-web-language");
-    if (supportedLanguages.some(({ code }) => code === savedLanguage)) setLanguage(savedLanguage);
+    if (supportedLanguages.some(({ code }) => code === savedLanguage)) setLanguageOverride(savedLanguage);
     navigator.serviceWorker?.getRegistrations().then(registrations => {
       for (const registration of registrations) {
         const worker = registration.active || registration.waiting || registration.installing;
@@ -58,8 +65,13 @@ function useSite() {
         }
       }
     }).catch(() => {});
-    return onAuthStateChanged(auth, setUser);
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => {
+      window.removeEventListener("languagechange", syncLanguage);
+      unsubscribe();
+    };
   }, []);
+  useEffect(() => { document.documentElement.lang = language; }, [language]);
   useEffect(() => {
     const stops = [["books", "livro"], ["resumos", "resumo"]].map(([key, type]) =>
       onSnapshot(collection(db, key), result => {
@@ -83,15 +95,11 @@ function useSite() {
       result => update({ purchases: purchaseIds(result.docs), loaded: true }), () => update({ loaded: true }));
     return () => { active = false; profile(); purchases(); };
   }, [user]);
-  const toggleTheme = () => {
-    const next = theme === "dark" ? "light" : "dark";
-    localStorage.setItem("rino-web-theme", next);
-    setTheme(next);
-  };
   const changeLanguage = code => {
-    if (!supportedLanguages.some(({ code: supportedCode }) => supportedCode === code)) return;
-    localStorage.setItem("rino-web-language", code);
-    setLanguage(code);
+    if (code && !supportedLanguages.some(({ code: supportedCode }) => supportedCode === code)) return;
+    if (code) localStorage.setItem("rino-web-language", code);
+    else localStorage.removeItem("rino-web-language");
+    setLanguageOverride(code);
   };
   const t = useCallback((key, values) => translate(language, key, values), [language]);
   const current = user && account.uid === user.uid ? account : emptyAccount;
@@ -104,13 +112,12 @@ function useSite() {
   );
   const allSummaries = catalog.resumos?.items || [];
   const subscribed = Boolean(user) && hasMediaSubscription(current.profile);
-  const canAccess = item => subscribed && (item.type === "livro"
-      || current.purchases.summaries.has(item.id) || current.purchases.summaries.has(item.related)
-      || activeSubscription(current.profile, "fullAccess")
-      || (activeSubscription(current.profile, "resumo") && supportsPlan(item, current.profile.resumoSubscriptionPlan)));
+  const canAccess = item => subscribed && (activeSubscription(current.profile, "fullAccess")
+    || supportsPlan(item, current.profile.resumoSubscriptionPlan)
+    || (item.type === "resumo" && (current.purchases.summaries.has(item.id) || current.purchases.summaries.has(item.related))));
   return { user, ...current, books, summaries: allSummaries.filter(item => item.public), upcoming: allSummaries.filter(item => item.upcoming),
     loading: !catalog.books || !catalog.resumos, error: Boolean(catalog.books?.error || catalog.resumos?.error),
-    theme, toggleTheme, canAccess, subscribed, canAdmin, localTest, language, changeLanguage, t };
+    canAccess, subscribed, canAdmin, localTest, language, languageOverride, changeLanguage, t };
 }
 
 export default function Rino() {
@@ -119,23 +126,29 @@ export default function Rino() {
   const site = useSite();
   const router = useRouter();
   const [menu, setMenu] = useState(false);
-  const [message, setMessage] = useState("");
-  const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const menuButton = useRef(null);
   const drawerClose = useRef(null);
   const closeMenu = useCallback(() => {
     setMenu(false);
     requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
   }, []);
-  useEffect(() => { setMenu(false); setMessage(""); setQuery(new URLSearchParams(location.search).get("q") || ""); }, [section, id]);
+  useEffect(() => {
+    setMenu(false);
+    setConfirmSignOut(false);
+    const syncQuery = () => setQuery(new URLSearchParams(location.search).get("q") || "");
+    syncQuery();
+    window.addEventListener("popstate", syncQuery);
+    return () => window.removeEventListener("popstate", syncQuery);
+  }, [section, id]);
   useEffect(() => {
     if (!menu) return;
     drawerClose.current?.focus({ preventScroll: true });
     const desktop = window.matchMedia("(width > 900px)");
     const closeOnDesktop = event => { if (event.matches) setMenu(false); };
     const closeOnEscape = event => {
-      if (event.key === "Escape") closeMenu();
+      if (event.key === "Escape" && !event.target.closest?.("dialog")) closeMenu();
     };
     window.addEventListener("keydown", closeOnEscape);
     desktop.addEventListener("change", closeOnDesktop);
@@ -148,21 +161,29 @@ export default function Rino() {
   const detail = section === "livro" || section === "resumo" || demoRoute;
   const item = demoRoute ? (site.localTest ? demoBook : null)
     : detail ? (section === "livro" ? site.books : site.summaries).find(entry => entry.id === id || entry.documentId === id) : null;
-  const submitSearch = event => {
-    event.preventDefault();
-    const term = search.trim();
+  const submitSearch = term => {
     setQuery(term);
     router.push(`/pesquisa?${new URLSearchParams({ q: term })}`);
   };
-  const logout = async () => {
-    try { await signOut(auth); router.push("/"); }
-    catch { setMessage(site.t("common.loginError")); }
+  const logout = () => setConfirmSignOut(true);
+  const completeSignOut = async () => {
+    await signOut(auth);
+    setConfirmSignOut(false);
+    setMenu(false);
+    router.push("/");
   };
+  const signOutDialog = site.user && confirmSignOut && <SignOutDialog site={site}
+    onConfirm={completeSignOut} onClose={() => setConfirmSignOut(false)} />;
 
   if (["login", "cadastro", "recuperar"].includes(section)) {
-    return <div data-theme={site.theme} lang={site.language} dir={site.language === "ar" ? "rtl" : "ltr"}><AuthScreen key={section} mode={section} site={site} /></div>;
+    return <div lang={site.language} dir={site.language === "ar" ? "rtl" : "ltr"}><AuthScreen key={section} mode={section} site={site} /></div>;
   }
-  return <div className={`workspace ${detail ? "detail-workspace" : ""}`} data-theme={site.theme} lang={site.language} dir={site.language === "ar" ? "rtl" : "ltr"}>
+  if (section === "admin") {
+    return <><Admin key={site.user?.uid} site={site} subsection={id} editorRoute={route.slice(2)} logout={logout}
+      login={loginPath(`/${route.map(encodeURIComponent).join("/")}`)}
+      menu={{ open: menu, setOpen: setMenu, close: closeMenu, menuButton, drawerClose }} />{signOutDialog}</>;
+  }
+  return <div className={`workspace ${detail ? "detail-workspace" : ""}`} lang={site.language} dir={site.language === "ar" ? "rtl" : "ltr"}>
     {menu && <button className="menu-shade" tabIndex={-1} aria-label={site.t("nav.closeMenu")} onClick={closeMenu} />}
     <aside id="site-menu" className={`sidebar ${menu ? "menu-open" : ""}`}>
       {menu && <button ref={drawerClose} className="icon-button drawer-close" aria-label={site.t("nav.closeMenu")} onClick={closeMenu}><X size={19} /></button>}
@@ -176,36 +197,116 @@ export default function Rino() {
         <button ref={menuButton} className="icon-button menu-button" aria-label={menu ? site.t("nav.closeMenu") : site.t("nav.openMenu")}
           aria-expanded={menu} aria-controls="site-menu" onClick={() => setMenu(!menu)}><Menu size={20} /></button>
         {detail ? <Link href="/" className="back"><ArrowLeft size={18} />{site.t("nav.backToCatalog")}</Link>
-          : <form className="search-bar" onSubmit={submitSearch}>
-            <button type="submit" aria-label={site.t("nav.search")}><Search size={19} aria-hidden="true" /></button>
-            <input type="search" enterKeyHint="search" aria-label={site.t("nav.search")} value={search}
-              onChange={event => setSearch(event.target.value)} placeholder={site.t("search.placeholder")} />
-          </form>}
+          : <CatalogSearch site={site} query={section === "pesquisa" ? query : ""} onSubmit={submitSearch} />}
         <div className="topbar-actions">
           {site.canAdmin && <Link className="icon-button" href="/admin" aria-label={site.t("nav.admin")}><Shield size={19} /></Link>}
           <label className="language-control">
             <span className="sr-only">{site.t("language")}</span>
-            <select aria-label={site.t("language")} value={site.language} onChange={event => site.changeLanguage(event.target.value)}>
-              {supportedLanguages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-            </select>
+            <LanguageSelect site={site} />
           </label>
-          <button className="icon-button" aria-label={site.t("nav.theme")} onClick={site.toggleTheme}><Contrast size={20} /></button>
             {site.user ? <Link className="account" href="/perfil" aria-label={site.t("nav.profile")}>
               {site.user.photoURL ? <img src={site.user.photoURL} alt="" /> : <UserRound size={20} />}
               <span>{site.user.displayName || site.t("nav.profile")}{activeSubscription(site.profile, "resumo") && <small>{site.profile.resumoSubscriptionPlan}</small>}</span>
           </Link> : <Link href={loginPath(`/${route.map(encodeURIComponent).join("/")}`)}>{site.t("nav.signIn")}</Link>}
         </div>
       </header>
-      {message && <p className="notice" role="alert">{message}</p>}
       {detail ? item ? <Detail key={`${item.type}/${item.id}/${site.user?.uid ?? ""}`} item={item} site={site} />
-        : <p className="notice">{site.loading ? site.t("catalog.pageLoading") : site.t("catalog.unavailable")}</p>
-        : section === "admin" ? <Admin allowed={site.canAdmin} t={site.t} />
-          : section === "planos" ? <Plans site={site} />
+        : site.loading ? <BookDetailSkeleton label={site.t("catalog.pageLoading")} />
+          : <p className="notice">{site.t("catalog.unavailable")}</p>
+        : section === "planos" ? <Plans site={site} />
           : section === "perfil" ? <Profile key={site.user?.uid} site={site} logout={logout} />
             : paths.has(section) ? <Catalogue key={section} section={section} query={query} site={site} />
               : <p className="notice">{site.t("catalog.unavailable")}</p>}
     </div>
+    {signOutDialog}
   </div>;
+}
+
+function LanguageSelect({ site, className }) {
+  return <select className={className} aria-label={site.t("language")} value={site.languageOverride}
+    onChange={event => site.changeLanguage(event.target.value)}>
+    <option value="">{site.t("language.device")}</option>
+    {supportedLanguages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+  </select>;
+}
+
+function CatalogSearch({ site, query, onSubmit }) {
+  const [value, setValue] = useState(query);
+  const [open, setOpen] = useState(false);
+  const input = useRef(null);
+  const term = value.trim();
+  const show = open && Boolean(term);
+  const results = show ? searchCatalog([...site.books, ...site.summaries], term).slice(0, 4) : [];
+  useEffect(() => { setValue(query); setOpen(false); }, [query]);
+
+  return <div className="search-box" onFocusCapture={() => setOpen(true)}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => {
+      if (event.key === "Escape" && show) {
+        event.preventDefault();
+        input.current?.focus();
+        setOpen(false);
+      }
+    }}>
+    <form className="search-bar" role="search" onSubmit={event => {
+      event.preventDefault();
+      setOpen(false);
+      onSubmit(term);
+    }}>
+      <button type="submit" aria-label={site.t("nav.search")}><Search size={19} aria-hidden="true" /></button>
+      <input ref={input} type="search" enterKeyHint="search" autoComplete="off"
+        aria-label={site.t("nav.search")} aria-controls={show ? "catalog-search-results" : undefined}
+        value={value} onChange={event => { setValue(event.target.value); setOpen(true); }} placeholder={site.t("search.placeholder")} />
+    </form>
+    {show && <div id="catalog-search-results" className="search-suggestions" aria-label={site.t("search.suggestions")}>
+      {results.length ? <ul>
+        {results.map(item => <li key={itemPath(item)}>
+          <Link href={itemPath(item)} onClick={() => setOpen(false)}>
+            <Cover item={item} />
+            <span><strong>{item.title}</strong><small>{[item.author, site.t(item.type === "resumo" ? "catalog.summary" : "catalog.ebook")].filter(Boolean).join(" · ")}</small></span>
+          </Link>
+        </li>)}
+      </ul> : <p role="status">{site.t(site.loading ? "catalog.loading" : site.error ? "catalog.error" : "search.noResults")}</p>}
+      <button className="button neutral search-view-all" type="button" onClick={() => {
+        setOpen(false);
+        onSubmit(term);
+      }}>{site.t("search.viewAll")}</button>
+    </div>}
+  </div>;
+}
+
+function SignOutDialog({ site, onConfirm, onClose }) {
+  const dialog = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element.open) element.showModal();
+  }, []);
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await onConfirm();
+      dialog.current?.close();
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
+  };
+  return <dialog ref={dialog} className="sign-out-dialog" role="alertdialog" lang={site.language}
+    dir={site.language === "ar" ? "rtl" : "ltr"} aria-labelledby="sign-out-title" aria-describedby="sign-out-question"
+    onClose={onClose} onCancel={event => { if (busy) event.preventDefault(); }}>
+    <Image src={logoutIllustration} alt="" sizes="180px" />
+    <h2 id="sign-out-title">{site.t("nav.signOut")}</h2>
+    <p id="sign-out-question">{site.t("logout.confirm")}</p>
+    {failed && <p role="alert">{site.t("logout.error")}</p>}
+    <div className="actions">
+      <button type="button" className="button neutral" autoFocus disabled={busy} onClick={() => dialog.current.close()}>{site.t("logout.cancel")}</button>
+      <button type="button" className="button primary" disabled={busy} onClick={confirm}>{site.t("nav.signOut")}</button>
+    </div>
+  </dialog>;
 }
 
 function Catalogue({ section, query, site }) {
@@ -220,13 +321,13 @@ function Catalogue({ section, query, site }) {
   const discover = !section;
   const privatePage = section === "favoritos" || section === "biblioteca";
   const library = section === "biblioteca";
-  const loading = site.loading || (library && (!site.loaded || !site.profileLoaded));
+  const loading = site.loading || (privatePage && !site.profileLoaded) || (library && !site.loaded);
   const all = [...site.books, ...site.summaries];
   const items = all.filter(item => {
     if (section === "resumos") return item.type === "resumo";
     if (section === "audiolivros") {
       const audio = audioSource(item, site.books);
-      return Boolean(audio.path || audio.summaryId);
+      return Boolean(audio.path || audio.summaryId || audio.bookId);
     }
     if (section === "favoritos") return favoriteIds.has(item.id) || favoriteIds.has(identify(item));
     if (section === "biblioteca") return item.type === "livro"
@@ -235,17 +336,15 @@ function Catalogue({ section, query, site }) {
     return true;
   });
   const genres = [...new Set(items.map(item => item.genre).filter(Boolean))];
-  const matching = items.filter(item => (!category || item.genre === category)
-    && (!onlyAvailable || (item.type === "resumo" && site.canAccess(item)))
-    && (!term || `${item.title} ${item.author} ${item.genre}`.toLocaleLowerCase().includes(term.toLocaleLowerCase().trim())));
+  const matching = searchCatalog(items.filter(item => (!category || item.genre === category)
+    && (!onlyAvailable || (item.type === "resumo" && site.canAccess(item)))), term);
   const recommended = [...items].sort((a, b) => b.rating - a.rating).slice(0, 4);
   const selected = items.find(item => identify(item) === preview) || recommended[2] || recommended[0];
   const showShelf = (available = false) => {
     setCategory(""); setOnlyAvailable(available);
     document.getElementById("estante")?.scrollIntoView({ behavior: "smooth" });
   };
-  if (library && site.user === undefined) return <p className="notice" role="status">{site.t("catalog.loading")}</p>;
-  if (privatePage && !site.user) return <div className="notice">
+  if (privatePage && site.user === null) return <div className="notice">
     <h1>{site.t(navigation.find(([, path]) => path === `/${section}`)?.[0])}</h1>
     <Link className="button primary" href={loginPath(`/${section}`)}>{site.t("nav.signInToContinue")}</Link>
   </div>;
@@ -272,7 +371,6 @@ function Catalogue({ section, query, site }) {
         <div className="hero-covers">{recommended.slice(0, 3).map(item => <Cover key={identify(item)} item={item} />)}</div>
       </section> : <h1>{site.t(navigation.find(([, path]) => path === `/${section}`)?.[0])}</h1>}
       {section === "pesquisa" && <input className="search-input" value={term} onChange={event => setTerm(event.target.value)} placeholder={site.t("search.placeholder")} aria-label={site.t("search.placeholder")} />}
-      {loading && <p role="status">{site.t("catalog.loading")}</p>}
       {site.error && <p role="alert">{site.t("catalog.error")} <button onClick={() => location.reload()}>{site.t("catalog.retry")}</button></p>}
       {discover && recommended.length > 0 && <section className="shelf">
         <div className="section-title"><h2>{site.t("catalog.recommended")}</h2><button className="plain accent" onClick={() => showShelf()}>{site.t("catalog.viewAll")}</button></div>
@@ -281,8 +379,9 @@ function Catalogue({ section, query, site }) {
       <section id="estante" className="shelf"><h2>{site.t("catalog.exploreCategories")}</h2>
         <div className="filters"><button aria-pressed={!category && !onlyAvailable} onClick={() => { setCategory(""); setOnlyAvailable(false); }}>{site.t("catalog.all")}</button>
           {genres.map(genre => <button key={genre} aria-pressed={category === genre} onClick={() => { setCategory(genre); setOnlyAvailable(false); }}>{genre}</button>)}</div>
-        {!loading && !matching.length && <p>{site.t("catalog.empty")}</p>}
-        <div className="cards">{matching.map(item => <CatalogCard key={identify(item)} item={item} t={site.t} onPreview={discover ? () => setPreview(identify(item)) : undefined} />)}</div>
+        {loading && !matching.length ? <CatalogSkeleton label={site.t("catalog.loading")} />
+          : matching.length ? <div className="cards">{matching.map(item => <CatalogCard key={identify(item)} item={item} t={site.t} onPreview={discover ? () => setPreview(identify(item)) : undefined} />)}</div>
+            : <p>{site.t("catalog.empty")}</p>}
       </section>
       {discover && site.upcoming.length > 0 && <section className="shelf"><h2>{site.t("catalog.upcoming")}</h2>
         <div className="cards">{site.upcoming.map(item => <article className="book-card" key={identify(item)}><Cover item={item} /><strong>{item.title}</strong><small>{item.author}</small></article>)}</div></section>}
@@ -297,13 +396,49 @@ function Catalogue({ section, query, site }) {
   </div>;
 }
 
+function CatalogSkeleton({ label }) {
+  return <div role="status">
+    <span className="sr-only">{label}</span>
+    <div className="cards" aria-hidden="true">
+      {[0, 1, 2, 3].map(position => <div key={position} className="book-card book-skeleton">
+        <span className="cover skeleton-block" />
+        <span className="skeleton-block skeleton-title" />
+        <span className="skeleton-block skeleton-text" />
+      </div>)}
+    </div>
+  </div>;
+}
+
+function BookDetailSkeleton({ label }) {
+  return <main className="detail-main item-detail">
+    <div role="status">
+      <span className="sr-only">{label}</span>
+      <div className="panel detail-hero" aria-hidden="true">
+        <span className="cover skeleton-block" />
+        <div className="detail-copy">
+          <span className="skeleton-block skeleton-title" />
+          <span className="skeleton-block skeleton-text" />
+          <span className="skeleton-block skeleton-title" />
+        </div>
+      </div>
+    </div>
+  </main>;
+}
+
 function CatalogCard({ item, featured, selected, onPreview, t }) {
   return <Link href={itemPath(item)} className={`book-card ${selected ? "selected" : ""}`} onMouseEnter={onPreview} onFocus={onPreview}>
     <Cover item={item} /><strong>{item.title}</strong><small>{item.author}</small>
     {featured && <div className="card-meta"><span>{item.rating > 0 ? `${item.rating.toFixed(1)} ★` : ""}</span>
       {item.type === "livro" && item.price === 0 ? <span className="free">{t("catalog.free")}</span> : <span className="accent">
-        {item.type === "resumo" ? t("catalog.summary") : item.audio ? t("catalog.audiobook") : t("catalog.ebook")}</span>}</div>}
+        {item.type === "resumo" ? t("catalog.summary") : item.audio || item.uploadedAudio ? t("catalog.audiobook") : t("catalog.ebook")}</span>}</div>}
   </Link>;
+}
+
+function SignupPasswordField({ name, label, minLength }) {
+  return <label>{label}<span className="signup-password">
+    <LockKeyhole size={19} aria-hidden="true" />
+    <input required name={name} type="password" minLength={minLength} autoComplete="new-password" />
+  </span></label>;
 }
 
 function AuthScreen({ mode, site }) {
@@ -317,7 +452,7 @@ function AuthScreen({ mode, site }) {
     const path = new URLSearchParams(location.search).get("voltar");
     return path?.startsWith("/") && !path.startsWith("//") && !path.includes("\\") ? path : "/";
   };
-  const run = async (action, keep = false, formMode = mode) => {
+  const run = async (action, keep = false, formMode = mode, phone = "") => {
     setBusy(true); setStatus("");
     try {
       await setPersistence(auth, keep ? browserLocalPersistence : browserSessionPersistence);
@@ -326,10 +461,19 @@ function AuthScreen({ mode, site }) {
       if (formMode !== "login") {
         const user = result.user;
         const ref = doc(db, "Usuarios", user.uid);
-        if (!(await getDoc(ref)).exists()) await setDoc(ref, {
-          uid: user.uid, name: user.displayName || "", displayName: user.displayName || "",
-          email: user.email || "", photoURL: user.photoURL || "", photoPerfil: user.photoURL || "",
-          telefone: user.phoneNumber || "", favoriteBooks: [], createdAt: serverTimestamp(),
+        const phoneNumber = phone || user.phoneNumber || "";
+        const details = { name: user.displayName || "", displayName: user.displayName || "", telefone: phoneNumber, phoneNumber };
+        await runTransaction(db, async transaction => {
+          const profile = await transaction.get(ref);
+          if (!profile.exists()) {
+            transaction.set(ref, {
+              uid: user.uid, role: "user", email: user.email || "", photoURL: user.photoURL || "",
+              photoPerfil: user.photoURL || "", favoriteBooks: [], ...details,
+              createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+            });
+          } else if (formMode === "cadastro") {
+            transaction.update(ref, { ...details, updatedAt: serverTimestamp() });
+          }
         });
       }
       router.push(returnTo());
@@ -341,16 +485,36 @@ function AuthScreen({ mode, site }) {
   };
   const submit = event => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const email = data.get("email").trim();
     const password = data.get("password");
+    const name = isNew ? data.get("name").trim() : "";
+    const phone = isNew ? data.get("phone").trim() : "";
+    if (isNew) {
+      const validate = (field, valid, error) => {
+        const input = form.elements.namedItem(field);
+        input.setCustomValidity(valid ? "" : t(error));
+        return valid;
+      };
+      const validity = [
+        validate("name", name.length >= 2, "auth.shortName"),
+        validate("phone", phone.replace(/\D/g, "").length >= 9, "auth.invalidPhone"),
+        validate("password", password.length >= 6, "auth.weakPassword"),
+        validate("confirmPassword", data.get("confirmPassword") === password, "auth.passwordMismatch"),
+      ];
+      if (!validity.every(Boolean)) {
+        form.reportValidity();
+        return;
+      }
+    }
     run(async () => {
       if (reset) return sendPasswordResetEmail(auth, email);
       if (!isNew) return signInWithEmailAndPassword(auth, email, password);
       const credential = await createUserWithEmailAndPassword(auth, email, password);
-      await updateProfile(credential.user, { displayName: data.get("name").trim() });
+      await updateProfile(credential.user, { displayName: name });
       return credential;
-    }, data.has("remember"));
+    }, data.has("remember"), mode, phone);
   };
   return <main className="auth-layout">
     <div className="auth-photo">
@@ -359,21 +523,26 @@ function AuthScreen({ mode, site }) {
     <div className="auth-panel">
       <label className="language-control auth-language">
         <span className="sr-only">{t("language")}</span>
-        <select aria-label={t("language")} value={site.language} onChange={event => site.changeLanguage(event.target.value)}>
-          {supportedLanguages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-        </select>
+        <LanguageSelect site={site} />
       </label>
-      <button className="icon-button auth-theme" aria-label={t("nav.theme")} onClick={site.toggleTheme}><Contrast size={20} /></button>
       <div className="auth-form"><Brand t={t} />
         <h1>{reset ? t("auth.recover") : isNew ? t("auth.createAccount") : t("auth.signIn")}</h1>
         {!reset && <p>{t("auth.description")}</p>}
-        <form onSubmit={submit}>
-          {isNew && <label>{t("auth.name")}<input required name="name" autoComplete="name" /></label>}
+        <form onSubmit={submit} onInput={isNew ? event => {
+          event.target.setCustomValidity?.("");
+          if (event.target.name === "password") event.currentTarget.elements.namedItem("confirmPassword").setCustomValidity("");
+        } : undefined}>
+          {isNew && <label>{t("auth.fullName")}<input required name="name" minLength={2} autoComplete="name" /></label>}
           <label>{t("auth.email")}<input required name="email" type="email" placeholder={t("auth.emailPlaceholder")} autoComplete="email" /></label>
-          {!reset && <label>{t("auth.password")}<input required name="password" type="password" minLength={6}
-            autoComplete={isNew ? "new-password" : "current-password"} /></label>}
-          {!reset && !isNew && <div className="auth-links"><label><input type="checkbox" name="remember" />{t("auth.remember")}</label>
-            <Link href="/recuperar">{t("auth.forgotPassword")}</Link></div>}
+          {isNew && <>
+            <label>{t("auth.phone")}<input required name="phone" type="tel" autoComplete="tel" /></label>
+            <SignupPasswordField name="password" label={t("auth.password")} minLength={6} />
+            <SignupPasswordField name="confirmPassword" label={t("auth.confirmPassword")} />
+          </>}
+          {!reset && !isNew && <label>{t("auth.password")}<input required name="password" type="password" minLength={6}
+            autoComplete="current-password" /></label>}
+          {!reset && <div className="auth-links"><label><input type="checkbox" name="remember" />{t("auth.remember")}</label>
+            {!isNew && <Link href="/recuperar">{t("auth.forgotPassword")}</Link>}</div>}
           <button disabled={busy} className="button auth-submit">{busy ? t("auth.wait") : reset ? t("auth.resetEmail") : isNew ? t("auth.createAccount") : t("auth.openAccount")}</button>
         </form>
         {status && <p role="status">{status}</p>}
@@ -398,6 +567,7 @@ function Plans({ site }) {
     return onSnapshot(doc(db, "subscription_config", "settings"), result => setConfig(result.data() || null), () => setConfig(null));
   }, []);
   const summary = site.summaries.find(item => item.id === target);
+  const plansLogin = loginPath(target ? `/planos?resumo=${encodeURIComponent(target)}` : "/planos");
   const periods = {
     mensal: { label: t("plans.monthly"), duration: t("plans.month"), months: 1 },
     trimestral: { label: t("plans.quarterly"), duration: t("plans.threeMonths"), months: 3 },
@@ -450,13 +620,18 @@ function Plans({ site }) {
         </div>
         <details><summary>{t("plans.summariesIncluded", { count: site.summaries.filter(item => supportsPlan(item, key)).length })}</summary>
           {site.summaries.filter(item => supportsPlan(item, key)).map(item => <p key={item.id}><Link href={itemPath(item)}>{item.title}</Link></p>)}</details>
+        <details><summary>{t("plans.booksIncluded", { count: site.books.filter(item => supportsPlan(item, key)).length })}</summary>
+          {site.books.filter(item => supportsPlan(item, key)).map(item => <p key={item.id}><Link href={itemPath(item)}>{item.title}</Link></p>)}</details>
         {isCurrent ? <button type="button" className="button neutral plan-action" disabled>{t("plans.current")}</button>
-          : <a className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`} href={site.user ? subscriptionUrl(site.user.uid, key) : loginPath(summary ? `/planos?resumo=${encodeURIComponent(summary.id)}` : "/planos")}>{site.user ? t("plans.continuePayment") : t("plans.signInToPay")}</a>}
+          : <a className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`} href={site.user ? subscriptionUrl(site.user.uid, key) : plansLogin}>{site.user ? t("plans.continuePayment") : t("plans.signInToPay")}</a>}
       </section>)}
       {unlistedCurrentPlans.map(({ key, label }) => <section key={key} className="panel current-plan">
         <h2>{label}</h2>
         <button type="button" className="button neutral plan-action" disabled>{t("plans.current")}</button>
       </section>)}
+    </div>}
+    {site.user === null && <div className="plans-sign-in">
+      <Link className="button primary" href={plansLogin}>{t("nav.signIn")}</Link>
     </div>}
     <a href={termsPath}>{t("plans.information")}</a>
   </main>;
@@ -530,10 +705,7 @@ function Profile({ site, logout }) {
       <div className="profile-stack">
         <section className="panel profile-section">
           <h2><Languages size={22} aria-hidden="true" />{t("language")}</h2>
-          <select className="profile-language" aria-label={t("language")} value={site.language}
-            onChange={event => site.changeLanguage(event.target.value)}>
-            {supportedLanguages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-          </select>
+          <LanguageSelect site={site} className="profile-language" />
         </section>
       </div>
       <div className="profile-stack">

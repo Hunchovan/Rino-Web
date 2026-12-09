@@ -8,5 +8,5 @@ export const metadata = {
 };
 
 export default function Layout({ children }) {
-  return <html lang="pt"><body><Rino />{children}</body></html>;
+  return <html lang="en"><body><Rino />{children}</body></html>;
 }
