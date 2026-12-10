@@ -1,6 +1,9 @@
 {
   "name": "rino-web",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev --hostname localhost --port 8080",
     "build": "next build",

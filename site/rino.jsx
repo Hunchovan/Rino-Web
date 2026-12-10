@@ -7,12 +7,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, Compass, FileText, Headphones, Heart, Languages, Library, LockKeyhole, LogOut, Menu, Pencil, Search, UserRound, Award, Shield, X } from "lucide-react";
 import { browserLocalPersistence, browserSessionPersistence, createUserWithEmailAndPassword, GoogleAuthProvider, onAuthStateChanged, sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword, signInWithPopup, signOut, updateProfile } from "firebase/auth";
 import { collection, doc, onSnapshot, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
-import { activeSubscription, audioSource, auth, catalogItem, db, hasMediaSubscription, normalizePlanId, purchaseIds, purchaseUrl, subscriptionUrl, supportsPlan, termsPath } from "./firebase";
+import { activeSubscription, audioSource, auth, catalogItem, db, hasMediaSubscription, normalizePlanId, purchaseIds, purchaseUrl, supportsPlan, termsPath } from "./firebase";
 import { preferredLanguage, supportedLanguages, translate } from "./i18n";
 import { searchCatalog } from "./catalog-search.mjs";
+import CatalogQuotes from "./catalog-quotes";
 import Detail from "./detail";
 import Cover from "./cover";
 import Admin from "./admin";
+import MpesaCheckout from "./mpesa-checkout";
 import { demoBook } from "./demo";
 import booksIllustration from "../assets/books.png";
 import subscriptionIllustration from "../assets/sub.png";
@@ -103,7 +105,7 @@ function useSite() {
   };
   const t = useCallback((key, values) => translate(language, key, values), [language]);
   const current = user && account.uid === user.uid ? account : emptyAccount;
-  const books = catalog.books?.items || [];
+  const books = (catalog.books?.items || []).filter(item => item.public);
   const role = String(current.profile.role || "").trim().toLowerCase();
   const canAdmin = Boolean(user) && (
     (claims?.uid === user.uid && claims.admin)
@@ -371,6 +373,7 @@ function Catalogue({ section, query, site }) {
         <div className="hero-covers">{recommended.slice(0, 3).map(item => <Cover key={identify(item)} item={item} />)}</div>
       </section> : <h1>{site.t(navigation.find(([, path]) => path === `/${section}`)?.[0])}</h1>}
       {section === "pesquisa" && <input className="search-input" value={term} onChange={event => setTerm(event.target.value)} placeholder={site.t("search.placeholder")} aria-label={site.t("search.placeholder")} />}
+      {(discover || (section === "pesquisa" && !term.trim())) && <CatalogQuotes language={site.language} t={site.t} />}
       {site.error && <p role="alert">{site.t("catalog.error")} <button onClick={() => location.reload()}>{site.t("catalog.retry")}</button></p>}
       {discover && recommended.length > 0 && <section className="shelf">
         <div className="section-title"><h2>{site.t("catalog.recommended")}</h2><button className="plain accent" onClick={() => showShelf()}>{site.t("catalog.viewAll")}</button></div>
@@ -562,6 +565,7 @@ function Plans({ site }) {
   const t = site.t;
   const [config, setConfig] = useState(undefined);
   const [target, setTarget] = useState("");
+  const [paymentPlan, setPaymentPlan] = useState(null);
   useEffect(() => {
     setTarget(new URLSearchParams(location.search).get("resumo") || "");
     return onSnapshot(doc(db, "subscription_config", "settings"), result => setConfig(result.data() || null), () => setConfig(null));
@@ -623,7 +627,10 @@ function Plans({ site }) {
         <details><summary>{t("plans.booksIncluded", { count: site.books.filter(item => supportsPlan(item, key)).length })}</summary>
           {site.books.filter(item => supportsPlan(item, key)).map(item => <p key={item.id}><Link href={itemPath(item)}>{item.title}</Link></p>)}</details>
         {isCurrent ? <button type="button" className="button neutral plan-action" disabled>{t("plans.current")}</button>
-          : <a className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`} href={site.user ? subscriptionUrl(site.user.uid, key) : plansLogin}>{site.user ? t("plans.continuePayment") : t("plans.signInToPay")}</a>}
+          : site.user ? <button type="button" className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`}
+            disabled={!Object.hasOwn(periods, normalizePlanId(key)) || price <= 0} onClick={() => setPaymentPlan({ key, label, price })}>
+            {t("plans.continuePayment")}
+          </button> : <Link className="button primary plan-action" href={plansLogin}>{t("plans.signInToPay")}</Link>}
       </section>)}
       {unlistedCurrentPlans.map(({ key, label }) => <section key={key} className="panel current-plan">
         <h2>{label}</h2>
@@ -634,6 +641,8 @@ function Plans({ site }) {
       <Link className="button primary" href={plansLogin}>{t("nav.signIn")}</Link>
     </div>}
     <a href={termsPath}>{t("plans.information")}</a>
+    {site.user && paymentPlan && <MpesaCheckout key={site.user.uid} plan={paymentPlan} language={site.language} t={t}
+      defaultPhone={site.profile.telefone || site.profile.phoneNumber} onClose={() => setPaymentPlan(null)} />}
   </main>;
 }
 

@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { addDoc, collection, doc, getCountFromServer, getDocFromServer, onSnapshot, or, query, runTransaction, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { ArrowLeft, BookOpen, ChartNoAxesCombined, CircleDollarSign, LayoutDashboard, LogOut, Menu, Quote, Settings2, Shield, UsersRound, X } from "lucide-react";
-import { attachBookFiles, catalogItem, dateOf, db, normalizePlanId, supportsPlan, uploadBookFiles } from "./firebase";
+import { attachBookFiles, catalogItem, dateOf, db, getCatalogFile, normalizePlanId, supportsPlan, uploadBookFiles } from "./firebase";
 import Cover from "./cover";
 import { accountSubscriptions, paymentAmount, paymentCurrency, paymentDate, paymentStatus, paymentTotals, planLabel } from "./admin-data.mjs";
 import { PlanSettings, RecordEditor, recordFields } from "./admin-editor";
+import PaymentCharts from "./payment-charts";
 
 const navigation = [
   ["overview", "", "admin.overview", LayoutDashboard],
@@ -119,10 +120,17 @@ function PackageDetails({ path, item, t }) {
 function CatalogRecordDialog({ entry, path, t, onClose, editHref }) {
   const dialog = useRef(null);
   const item = adminCatalogItem(path, entry);
+  const [draftCover, setDraftCover] = useState("");
   useEffect(() => {
     const element = dialog.current;
     if (!element.open) element.showModal();
   }, []);
+  useEffect(() => {
+    if (item.public || !entry.data.hasUploadedCover) return;
+    let current = true;
+    getCatalogFile(entry.id, "cover", path).then(url => { if (current) setDraftCover(url); }).catch(() => {});
+    return () => { current = false; };
+  }, [entry.id, entry.data.hasUploadedCover, item.public, path]);
   const facts = [
     ["admin.author", item.author], ["admin.genre", item.genre], ["language", item.language],
     ["detail.publisher", item.publisher], ["admin.isbn", item.isbn], ["admin.pages", item.pages],
@@ -136,7 +144,7 @@ function CatalogRecordDialog({ entry, path, t, onClose, editHref }) {
       </button>
     </header>
     <div className="admin-catalog-detail">
-      <Cover item={item} />
+      <Cover item={draftCover ? { ...item, cover: draftCover } : item} />
       <div className="admin-stack">
         <dl className="admin-catalog-facts">
           {facts.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd>{value}</dd></div>)}
@@ -243,15 +251,15 @@ function RecordEditPage({ path, id, back, language, t, onSaved }) {
   }, [path, id, t]);
 
   const save = async (values, files) => {
-    const hasFiles = path === "books" && Object.keys(files).length > 0;
+    const hasFiles = catalogPaths.has(path) && Object.keys(files).length > 0;
     setSaving(true);
     setError("");
     try {
-      if (hasFiles) {
+      if (hasFiles || (catalogPaths.has(path) && values.published === true)) {
         const bookId = id || doc(collection(db, path)).id;
-        setUploading(true);
-        const uploaded = await uploadBookFiles(bookId, files);
-        await attachBookFiles(bookId, uploaded, values, !id);
+        setUploading(hasFiles);
+        const uploaded = hasFiles ? await uploadBookFiles(bookId, files, path) : {};
+        await attachBookFiles(bookId, uploaded, values, !id, path);
       } else if (id) {
         if (Object.keys(values).length) await updateDoc(doc(db, path, id), {
           ...values, updatedAt: serverTimestamp(),
@@ -271,8 +279,9 @@ function RecordEditPage({ path, id, back, language, t, onSaved }) {
       }
       onSaved();
       router.replace(back);
-    } catch {
-      setError(t(hasFiles ? "admin.bookUploadError" : "admin.saveError"));
+    } catch (error) {
+      setError(t(error.details === "publication-files" ? "admin.publicationFiles" :
+        hasFiles ? "admin.catalogUploadError" : "admin.saveError"));
       setSaving(false);
     } finally {
       setUploading(false);
@@ -334,6 +343,7 @@ function Overview({ language, t }) {
         <span><Icon size={19} aria-hidden="true" />{t(label)}</span><strong>{value}</strong>
       </Link>)}
     </div>
+    <PaymentCharts rows={payments} days={days} language={language} t={t} />
     <section className="panel admin-stack">
       <h2>{t("admin.packageRevenue")}</h2>
       {totals && <strong className="admin-revenue-total">{formatTotals(totals.packageCurrencies)}</strong>}
@@ -355,10 +365,13 @@ function Records({ section, slug, language, t }) {
   const path = subscribers ? "Usuarios" : section;
   const rows = useRecords(path, subscribers);
   const [count, setCount] = useState(pageSize);
+  const [days, setDays] = useState(30);
   const [filter, setFilter] = useState("");
   const [detailId, setDetailId] = useState(null);
   const fields = recordFields[path];
   const ledger = ledgerPaths.has(path);
+  const payments = path === "Pagamentos";
+  const now = Date.now();
   const catalog = catalogPaths.has(path);
   const selectedDetail = detailId && rows?.find(entry => entry.id === detailId);
   const matched = rows?.flatMap(entry => {
@@ -370,6 +383,7 @@ function Records({ section, slug, language, t }) {
     const currency = paymentCurrency(data);
     const amount = ledger ? paymentAmount(data) : null;
     const date = ledger ? paymentDate(data) : dateOf(data.createdAt);
+    if (payments && days && (!date || date.getTime() < now - days * 86400000 || date.getTime() > now)) return [];
     const status = ledger ? paymentStatus(data)
       : path === "citacoes" || path === "Cupons" ? t((data.active || data.estadoCup === "ativo") ? "admin.active" : "admin.inactive")
       : data.status;
@@ -387,6 +401,10 @@ function Records({ section, slug, language, t }) {
       : String(a.title).localeCompare(String(b.title), language));
 
   return <>
+    {payments && <>
+      <div className="admin-toolbar"><Period days={days} setDays={value => { setDays(value); setCount(pageSize); }} t={t} /></div>
+      <PaymentCharts rows={rows} days={days} language={language} t={t} showVolume />
+    </>}
     <div className="admin-toolbar">
       <label>{t("admin.filter")}<input type="search" value={filter} onChange={event => { setFilter(event.target.value); setCount(pageSize); }} /></label>
       {fields && path !== "Usuarios" && <Link className="button primary" href={adminPath(slug) + "/novo"}>{t("admin.create")}</Link>}

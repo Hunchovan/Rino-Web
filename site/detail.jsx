@@ -8,6 +8,7 @@ import { arrayRemove, arrayUnion, collection, deleteDoc, doc, increment, onSnaps
 import { audioSource, dateOf, db, mediaUrl } from "./firebase";
 import Cover from "./cover";
 import { demoBook } from "./demo";
+import { formatAudioDuration } from "./audio-duration.mjs";
 
 export default function Detail({ item, site }) {
   const t = site.t;
@@ -128,7 +129,8 @@ export default function Detail({ item, site }) {
           {rating > 0 && <span><Star size={20} fill="currentColor" className="rating" /><strong>{rating.toFixed(1)}</strong>
             {reviews !== null && !reviewError && <small>{t("detail.reviewsCount", { count: reviews.length })}</small>}</span>}
           {item.pages && <span>{t("catalog.pages", { count: item.pages })}</span>}
-          {item.audioDuration > 0 && <span>{t("detail.audioDuration", { duration: `${Math.floor(item.audioDuration / 60) ? `${Math.floor(item.audioDuration / 60)}h ` : ""}${item.audioDuration % 60}m` })}</span>}
+          {item.audioDurationSeconds > 0 && <span>{t("detail.audioDuration", { duration: formatAudioDuration(item.audioDurationSeconds) })}</span>}
+          {!item.audioDurationSeconds && item.audioDuration > 0 && <span>{t("detail.audioDuration", { duration: `${Math.floor(item.audioDuration / 60) ? `${Math.floor(item.audioDuration / 60)}h ` : ""}${item.audioDuration % 60}m` })}</span>}
           {summary && item.readingTime > 0 && <span>{t("detail.summaryDuration", { count: Math.max(1, Math.round(item.readingTime * 60)) })}</span>}
         </div>
         {item.description && (!summary || accessible) && <p className="detail-description">{summary ? item.description.slice(0, 550) + (item.description.length > 550 ? "…" : "") : item.description}</p>}

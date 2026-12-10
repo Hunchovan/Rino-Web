@@ -1,34 +1,34 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { doc, onSnapshot, setDoc } from "firebase/firestore";
-import { db, normalizePlanId } from "./firebase";
+import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
+import { catalogItem, db, normalizePlanId } from "./firebase";
 import { supportedLanguages } from "./i18n";
 import { planLabel } from "./admin-data.mjs";
+import { formatAudioDuration, readAudioDuration } from "./audio-duration.mjs";
 
 const text = (key, label, type = "text", required = false) => ({ key, label, type, required });
 const title = key => text(key, "admin.titleField", "text", true);
 const author = text("author", "admin.author");
-const cover = key => text(key, "admin.cover");
 const summaryFields = [
-  title("bookTitle"), author, cover("coverImage"), text("bookId", "admin.bookId"),
+  title("bookTitle"), author,
   text("content", "admin.summaryText", "textarea"), text("bookGenre", "admin.genre"),
-  text("language", "language"), text("estimatedReadingTime", "admin.readingMinutes", "decimal"),
+  text("language", "language"), text("estimatedReadingMinutes", "admin.readingMinutes", "decimal"),
   text("precoAvulso", "admin.singlePrice", "decimal"),
-  text("hasPdf", "admin.hasFile", "checkbox"), text("hasAudio", "admin.hasAudio", "checkbox"),
+  text("audioNarrator", "detail.narrator"),
 ];
 
 export const recordFields = {
   books: [
-    title("title"), author, cover("image"), text("description", "admin.description", "textarea"),
+    title("title"), author, text("description", "admin.description", "textarea"),
     text("genre", "admin.genre"), text("language", "language"), text("publisher", "detail.publisher"),
     text("isbn", "admin.isbn"), text("pages", "admin.pages", "integer"),
-    text("audioNarrator", "detail.narrator"), text("audioDuration", "admin.audioSeconds", "integer"),
+    text("audioNarrator", "detail.narrator"),
     text("digitalPrice", "admin.digitalPrice", "decimal"), text("audioPrice", "admin.audioPrice", "decimal"),
     text("physicalPrice", "admin.physicalPrice", "decimal"), text("stockQuantity", "admin.stock", "integer"),
     text("inStock", "admin.inStock", "checkbox"),
   ],
-  resumos: [...summaryFields, text("published", "admin.published", "checkbox")],
+  resumos: summaryFields,
   resumos_rascunhos: summaryFields,
   category: [text("name", "admin.nameField", "text", true), text("description", "admin.description", "textarea"), text("group", "admin.group"), text("icon", "admin.icon")],
   citacoes: [
@@ -44,9 +44,14 @@ export const recordFields = {
   ],
 };
 
-function initialValue(data, field, isNew) {
+function initialValue(data, field) {
+  if (field.key === "estimatedReadingMinutes" && data.estimatedReadingMinutes == null) {
+    const legacy = String(data.estimatedReadingTime ?? data.readingTime ?? "").trim().toLowerCase();
+    const time = Number.parseFloat(legacy.replace(",", "."));
+    if (!Number.isFinite(time) || time <= 0) return "";
+    return String(legacy.includes("min") || (!/hour|hora/.test(legacy) && time > 3) ? time : Number((time * 60).toFixed(2)));
+  }
   if (field.type === "checkbox") {
-    if (field.key === "published") return !isNew && data.published !== false;
     return data[field.key] === true;
   }
   if (field.type === "couponStatus") return data[field.key] === "ativo";
@@ -54,9 +59,7 @@ function initialValue(data, field, isNew) {
     const date = data[field.key]?.toDate?.() ?? new Date(data[field.key] ?? NaN);
     return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : "";
   }
-  const value = field.key === "image" || field.key === "coverImage"
-    ? data.coverImage || data.image || data.cover || data.imageUrl
-    : data[field.key] ?? (field.key === "displayName" ? data.name : undefined);
+  const value = data[field.key] ?? (field.key === "displayName" ? data.name : undefined);
   return ["string", "number"].includes(typeof value) ? String(value) : "";
 }
 
@@ -89,10 +92,46 @@ export function RecordEditor({ path, record, saving, onSave, onCancel, t }) {
   const fields = recordFields[path];
   const quote = path === "citacoes";
   const book = path === "books";
-  const usesPlans = book || path === "resumos" || path === "resumos_rascunhos";
+  const summary = path === "resumos" || path === "resumos_rascunhos";
+  const usesPlans = book || summary;
+  const canPublish = book || path === "resumos";
+  const wasPublished = !isNew && data.published !== false;
+  const [published, setPublished] = useState(wasPublished);
+  const [coverFile, setCoverFile] = useState(null);
+  const [coverPreview, setCoverPreview] = useState("");
+  const [audioFile, setAudioFile] = useState(null);
+  const [audioDuration, setAudioDuration] = useState(undefined);
+  useEffect(() => {
+    if (audioFile) return readAudioDuration(audioFile, setAudioDuration);
+  }, [audioFile]);
+  useEffect(() => {
+    if (!coverFile) { setCoverPreview(""); return; }
+    const url = URL.createObjectURL(coverFile);
+    setCoverPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [coverFile]);
+  const needsPublicationFiles = canPublish && published && !wasPublished;
+  const existingCover = Boolean(data.coverImage || data.image || data.cover || data.imageUrl);
+  const existingEpub = data.hasUploadedEpub === true ||
+    (book ? [data.pdfPath, data.pdfUrl, data.epubPath, data.epubUrl, data.filePath, data.fileUrl, data.downloadUrl, data.bookFile]
+      .some(value => typeof value === "string" && /^[^?#]*\.epub([?#].*)?$/i.test(value.trim()))
+      : data.hasPdf === true);
+  const existingAudio = data.hasUploadedAudio === true || (book
+    ? Boolean(data.audioPath || data.audioUrl || data.audioFile || data.urlAudio) : data.hasAudio === true);
   const existingPlans = data.planoIds ?? data.planIds;
   const initialPlans = Array.isArray(existingPlans) ? [...new Set(existingPlans.map(normalizePlanId).filter(Boolean))] : [];
   const [configuredPlans, setConfiguredPlans] = useState(undefined);
+  const [linkedBooks, setLinkedBooks] = useState([]);
+  const initialLinkedBook = String(data.bookId ?? data.idLivro ?? "");
+  const [selectedLinkedBook, setSelectedLinkedBook] = useState(initialLinkedBook);
+  useEffect(() => {
+    if (!summary) return;
+    return onSnapshot(collection(db, "books"), snapshot => {
+      const books = snapshot.docs.map(entry => catalogItem(entry, "livro")).filter(item => item.title)
+        .sort((a, b) => a.title.localeCompare(b.title));
+      setLinkedBooks(books);
+    }, () => setLinkedBooks([]));
+  }, [summary]);
   useEffect(() => {
     if (!usesPlans) return;
     return onSnapshot(doc(db, "subscription_config", "settings"), snapshot => {
@@ -109,11 +148,26 @@ export function RecordEditor({ path, record, saving, onSave, onCancel, t }) {
       const { key, type, required } = field;
       const value = ["checkbox", "couponStatus"].includes(type) ? form.has(key) : String(form.get(key) ?? "").trim();
       if (required && value === "") return;
-      if (isNew || value !== initialValue(data, field, isNew)) values[key] = converted(value, type, key);
+      if (isNew || value !== initialValue(data, field)) values[key] = converted(value, type, key);
     }
     if (usesPlans) {
       const selected = form.getAll("plans");
       if (selected.length !== initialPlans.length || selected.some(plan => !initialPlans.includes(plan))) values.planoIds = selected;
+    }
+    if (summary) {
+      if (Object.hasOwn(values, "estimatedReadingMinutes")) {
+        values.estimatedReadingMinutes ??= 0;
+        values.estimatedReadingTime = values.estimatedReadingMinutes / 60;
+      }
+      const linkedBook = String(form.get("bookId") || "");
+      if (linkedBook !== initialLinkedBook) {
+        values.bookId = linkedBook;
+        if (!linkedBook && data.idLivro) values.idLivro = "";
+      }
+    }
+    if (canPublish && (isNew || published !== wasPublished)) {
+      values.published = published;
+      if (!published && data.isLaunch) values.isLaunch = false;
     }
     if (quote) {
       const translations = key => Object.fromEntries([
@@ -125,30 +179,33 @@ export function RecordEditor({ path, record, saving, onSave, onCancel, t }) {
       if (!values.text.en || !values.author.en) return;
     }
     if (path === "Usuarios" && values.displayName) values.name = values.displayName;
-    if (path === "books" && Object.hasOwn(values, "image")) values.coverImage = values.image;
     if (path === "Cupons" && isNew && !/^[A-Z0-9_.-]+$/.test(values.codigoCup)) return;
     const files = {};
-    if (book) {
-      for (const [field, aliases, kind] of [
-        ["pdfPath", ["pdfUrl", "epubPath", "epubUrl", "filePath", "fileUrl", "downloadUrl", "bookFile"], "epub"],
-        ["audioPath", ["audioUrl", "audioFile", "urlAudio"], "audio"],
-      ]) {
-        const previous = String([data[field], ...aliases.map(alias => data[alias])].find(Boolean) || "");
-        const value = String(form.get(field) || "").trim();
-        if (value !== previous) {
-          values[field] = value;
-          if (!value) for (const alias of aliases) if (data[alias]) values[alias] = "";
-        }
+    if (usesPlans) {
+      for (const kind of ["cover", "epub", "audio"]) {
         const file = form.get(kind);
         if (file?.size) files[kind] = file;
       }
+    }
+    if (files.audio) {
+      if (!audioDuration) return;
+      values.audioDurationSeconds = audioDuration;
     }
     onSave(values, files);
   };
   return <form className="admin-editor" onSubmit={submit}>
     <fieldset disabled={saving} className="admin-fields">
-      {fields.map((field, index) => <Field key={field.key} field={field} value={initialValue(data, field, isNew)} t={t} focus={index === 0}
+      {fields.map((field, index) => <Field key={field.key} field={field} value={initialValue(data, field)} t={t} focus={index === 0}
         locked={!isNew && field.type === "code"} />)}
+      {summary && <label className="admin-wide">{t("admin.linkedBook")}
+        <select name="bookId" value={selectedLinkedBook} onChange={event => setSelectedLinkedBook(event.target.value)}>
+          <option value="">{t("admin.noLinkedBook")}</option>
+          {initialLinkedBook && !linkedBooks.some(item => item.id === initialLinkedBook || item.documentId === initialLinkedBook) &&
+            <option value={initialLinkedBook}>{initialLinkedBook}</option>}
+          {linkedBooks.map(item => <option key={item.documentId}
+            value={item.documentId === initialLinkedBook ? initialLinkedBook : item.id}>{item.title}</option>)}
+        </select>
+      </label>}
       {usesPlans && <fieldset className="admin-translation admin-wide">
         <legend>{t("admin.catalogPackages")}</legend>
         <p>{t("admin.choosePlansHint")}</p>
@@ -159,15 +216,30 @@ export function RecordEditor({ path, record, saving, onSave, onCancel, t }) {
           <input type="checkbox" name="plans" value={plan} defaultChecked={initialPlans.includes(plan)} />{planLabel(plan, t)}
         </label>)}
       </fieldset>}
-      {book && <fieldset className="admin-translation admin-wide">
-        <legend>{t("admin.bookFiles")}</legend>
-        <label>{t("admin.uploadEpub")}<input name="epub" type="file" accept=".epub,application/epub+zip" /></label>
-        {data.hasUploadedEpub && <p>{t("admin.epubAttached")}</p>}
-        <label>{t("admin.filePath")}<input name="pdfPath" defaultValue={data.pdfPath || data.pdfUrl || data.epubPath ||
-          data.epubUrl || data.filePath || data.fileUrl || data.downloadUrl || data.bookFile || ""} /></label>
-        <label>{t("admin.uploadAudio")}<input name="audio" type="file" accept=".mp3,.m4a,.aac,.ogg,.opus,.wav,.flac" /></label>
-        {data.hasUploadedAudio && <p>{t("admin.audioAttached")}</p>}
-        <label>{t("admin.audioPath")}<input name="audioPath" defaultValue={data.audioPath || data.audioUrl || data.audioFile || data.urlAudio || ""} /></label>
+      {usesPlans && <fieldset className="admin-translation admin-wide">
+        <legend>{t("admin.catalogFiles")}</legend>
+        <p>{t("admin.publicationFiles")}</p>
+        <label>{t("admin.uploadCover")}<input name="cover" type="file" accept=".jpg,.jpeg,.png,.webp,.avif"
+          onChange={event => setCoverFile(event.target.files?.[0] || null)} required={needsPublicationFiles && !existingCover} /></label>
+        {coverPreview && <img className="admin-selected-cover" src={coverPreview} alt="" />}
+        {existingCover && <p>{t("admin.coverAttached")}</p>}
+        <label>{t("admin.uploadEpub")}<input name="epub" type="file" accept=".epub,application/epub+zip"
+          required={needsPublicationFiles && !existingEpub} /></label>
+        {existingEpub && <p>{t("admin.epubAttached")}</p>}
+        <label>{t("admin.uploadAudio")}<input name="audio" type="file" accept=".mp3,.m4a,.aac,.ogg,.opus,.wav,.flac"
+          onChange={event => {
+            setAudioDuration(undefined);
+            setAudioFile(event.target.files?.[0] || null);
+          }} /></label>
+        {audioFile ? audioDuration === undefined ? <p role="status">{t("admin.detectingAudioDuration")}</p>
+          : audioDuration === null ? <p role="alert">{t("admin.audioDurationError")}</p>
+            : <p role="status">{t("detail.audioDuration", { duration: formatAudioDuration(audioDuration) })}</p>
+          : existingAudio && <p>{t("admin.audioAttached")}{Number(data.audioDurationSeconds) > 0 &&
+            " " + t("detail.audioDuration", { duration: formatAudioDuration(Number(data.audioDurationSeconds)) })}</p>}
+        {canPublish && <label className="admin-check">
+          <input type="checkbox" name="published" checked={published} onChange={event => setPublished(event.target.checked)} />
+          {t("admin.publish")}
+        </label>}
       </fieldset>}
       {quote && supportedLanguages.map(({ code, name }) => <fieldset key={code} className="admin-translation admin-wide">
         <legend>{name}</legend>
@@ -177,7 +249,7 @@ export function RecordEditor({ path, record, saving, onSave, onCancel, t }) {
       </fieldset>)}
     </fieldset>
     <div className="actions">
-      <button className="button primary" disabled={saving}>{t("admin.save")}</button>
+      <button className="button primary" disabled={saving || (Boolean(audioFile) && !audioDuration)}>{t("admin.save")}</button>
       <button className="button neutral" type="button" disabled={saving} onClick={onCancel}>{t("admin.cancel")}</button>
     </div>
   </form>;

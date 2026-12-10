@@ -58,21 +58,27 @@ function packagePayment(data) {
   return explicit ? "admin.packages" : "";
 }
 
-export function paymentTotals(entries, days, now = Date.now()) {
+function* confirmedPayments(entries, days, now) {
   const earliest = now - days * 86400000;
-  const currencies = new Map();
-  const packages = new Map();
-  const packageCurrencies = new Map();
   const seen = new Set();
-  let confirmed = 0;
-  let missingAmount = 0;
   for (const { data } of entries) {
     if (!["paid", "completed"].includes(paymentStatus(data))) continue;
-    const date = paymentDate(data)?.getTime();
-    if (days && (!Number.isFinite(date) || date < earliest || date > now)) continue;
+    const date = paymentDate(data);
+    if (days && (!date || date.getTime() < earliest || date.getTime() > now)) continue;
     const transaction = firstText(data.mpesaTransactionId, data.transactionId, data.paymentDetails?.mpesaTransactionId);
     if (transaction && seen.has(transaction)) continue;
     if (transaction) seen.add(transaction);
+    yield { data, date };
+  }
+}
+
+export function paymentTotals(entries, days, now = Date.now()) {
+  const currencies = new Map();
+  const packages = new Map();
+  const packageCurrencies = new Map();
+  let confirmed = 0;
+  let missingAmount = 0;
+  for (const { data } of confirmedPayments(entries, days, now)) {
     confirmed += 1;
     const amount = paymentAmount(data);
     if (amount === null) {
@@ -92,4 +98,34 @@ export function paymentTotals(entries, days, now = Date.now()) {
     packageCurrencies.set(currency, (packageCurrencies.get(currency) || 0) + cents);
   }
   return { confirmed, missingAmount, currencies, packageCurrencies, packages: [...packages.values()] };
+}
+
+export function paymentTrend(entries, days, now = Date.now()) {
+  const dated = [...confirmedPayments(entries, days, now)].filter(({ date }) => date && date.getTime() <= now);
+  if (!dated.length) return { periods: [], currencies: [] };
+  const start = new Date(days ? now - days * 86400000 :
+    dated.reduce((earliest, { date }) => Math.min(earliest, date.getTime()), now));
+  const month = !days;
+  const groups = new Map();
+  const key = date => new Date(date.getFullYear(), date.getMonth(), month ? 1 : date.getDate()).getTime();
+  for (const { data, date } of dated) {
+    const time = key(date);
+    const group = groups.get(time) || { count: 0, amounts: new Map() };
+    group.count += 1;
+    const amount = paymentAmount(data);
+    if (amount !== null) {
+      const currency = paymentCurrency(data);
+      group.amounts.set(currency, (group.amounts.get(currency) || 0) + Math.round(amount * 100));
+    }
+    groups.set(time, group);
+  }
+  const currencies = [...new Set([...groups.values()].flatMap(group => [...group.amounts.keys()]))].sort();
+  const periods = [];
+  for (const date = new Date(key(start)); date.getTime() <= now;) {
+    const group = groups.get(date.getTime());
+    periods.push({ date: new Date(date), count: group?.count || 0, amounts: group?.amounts || new Map() });
+    if (month) date.setMonth(date.getMonth() + 1);
+    else date.setDate(date.getDate() + 1);
+  }
+  return { periods, currencies };
 }

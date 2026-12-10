@@ -21,8 +21,10 @@ const checkout = "https://summary-rino.vercel.app";
 const summaryMediaEndpoint = "/api/resumos/read-url";
 export const termsPath = "/summary-subscriptions.html";
 export const purchaseUrl = id => `${checkout}/checkout?${new URLSearchParams({ selected: id })}`;
-export const subscriptionUrl = (uid, plan) =>
-  `${checkout}/subscription?${new URLSearchParams(plan ? { uid, plan } : { uid })}`;
+export async function subscriptionPayment(request) {
+  const result = await httpsCallable(functions, "mpesaSubscription", { timeout: 95000 })(request);
+  return result.data;
+}
 
 const first = (data, ...names) => names.map(key => data[key]).find(value => value != null && value !== "");
 const str = (data, ...names) => String(first(data, ...names) ?? "").trim();
@@ -60,8 +62,10 @@ export function catalogItem(snapshot, type) {
     uploadedAudio: data.hasUploadedAudio === true,
     uploadedEpub: data.hasUploadedEpub === true,
     audioDuration: Number(data.audioDuration) || 0,
+    audioDurationSeconds: Number(data.audioDurationSeconds) || 0,
     narrator: str(data, "audioNarrator"),
-    readingTime: Number(first(data, "estimatedReadingTime", "readingTime")) || 0,
+    readingTime: typeof data.estimatedReadingMinutes === "number" ? data.estimatedReadingMinutes / 60
+      : Number(first(data, "estimatedReadingTime", "readingTime")) || 0,
     file: str(data, "pdfPath", "pdfUrl", "epubPath", "epubUrl", "filePath", "fileUrl", "downloadUrl", "bookFile"),
     hasAudio: Boolean(data.hasAudio),
     hasFile: Boolean(data.hasPdf || data.fileKey || data.r2Key),
@@ -124,11 +128,11 @@ export function audioSource(item, books) {
   return { path: item.audio };
 }
 
-export async function uploadBookFiles(bookId, files) {
+export async function uploadBookFiles(bookId, files, collection) {
   const prepare = httpsCallable(functions, "prepareBookUpload");
   const results = await Promise.all(Object.entries(files).map(async ([kind, file]) => {
     const extension = file.name.split(".").pop().toLowerCase();
-    const { data } = await prepare({ bookId, kind, extension, size: file.size });
+    const { data } = await prepare({ bookId, collection, kind, extension, size: file.size });
     const result = await fetch(data.url, { method: "PUT", body: file, headers: { "Content-Type": data.contentType } });
     if (!result.ok) throw new Error("Upload failed");
     return [kind, data.key];
@@ -136,14 +140,20 @@ export async function uploadBookFiles(bookId, files) {
   return Object.fromEntries(results);
 }
 
-export const attachBookFiles = (bookId, files, changes, create) =>
-  httpsCallable(functions, "attachBookFiles")({ bookId, files, changes, create });
+export const attachBookFiles = (bookId, files, changes, create, collection) =>
+  httpsCallable(functions, "attachBookFiles")({ bookId, files, changes, create, collection });
+
+export async function getCatalogFile(bookId, kind, collection = "books") {
+  const result = await httpsCallable(functions, "getBookMedia")({ bookId, kind, collection });
+  return sourceUrl(result.data?.url);
+}
 
 export async function mediaUrl(item, type, user, t, audio) {
   const bookId = type === "audio" ? audio.bookId : item.type === "livro" && item.uploadedEpub && item.documentId;
-  if (bookId) {
-    const result = await httpsCallable(functions, "getBookMedia")({ bookId, kind: type === "audio" ? "audio" : "epub" });
-    const url = sourceUrl(result.data?.url);
+  const uploadedSummary = item.type === "resumo" && (type === "audio" ? item.uploadedAudio : item.uploadedEpub);
+  if (bookId || uploadedSummary) {
+    const url = await getCatalogFile(bookId || item.documentId, type === "audio" ? "audio" : "epub",
+      bookId ? "books" : "resumos");
     if (!url) throw new Error(t("media.invalidResponse"));
     return url;
   }
