@@ -281,7 +281,8 @@ function RecordEditPage({ path, id, back, language, t, onSaved }) {
       router.replace(back);
     } catch (error) {
       setError(t(error.details === "publication-files" ? "admin.publicationFiles" :
-        hasFiles ? "admin.catalogUploadError" : "admin.saveError"));
+        error.code === "media-unavailable" ? "admin.mediaUnavailable" :
+          hasFiles ? "admin.catalogUploadError" : "admin.saveError"));
       setSaving(false);
     } finally {
       setUploading(false);

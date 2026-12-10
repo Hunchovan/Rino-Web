@@ -1,4 +1,6 @@
 {
+  "plans.preview": "معاينة رينو. المدفوعات معطلة.",
+  "admin.mediaUnavailable": "خدمة الملفات غير متاحة. تحقق من إعدادات R2 وFirebase على الخادم.",
   "plans.mpesaTitle": "دفع الاشتراك بواسطة M‑Pesa",
   "plans.mpesaPhone": "رقم M‑Pesa",
   "plans.mpesaPay": "طلب الدفع",

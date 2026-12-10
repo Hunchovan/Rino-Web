@@ -1,4 +1,6 @@
 {
+  "plans.preview": "Anteprima di Rino. I pagamenti sono disattivati.",
+  "admin.mediaUnavailable": "Il servizio dei file non è disponibile. Controlla la configurazione di R2 e Firebase sul server.",
   "plans.mpesaTitle": "Paga l’abbonamento con M‑Pesa",
   "plans.mpesaPhone": "Numero M‑Pesa",
   "plans.mpesaPay": "Richiedi il pagamento",

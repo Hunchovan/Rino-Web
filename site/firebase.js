@@ -128,11 +128,28 @@ export function audioSource(item, books) {
   return { path: item.audio };
 }
 
+async function catalogRequest(action, data) {
+  const token = await auth.currentUser?.getIdToken();
+  const backend = (process.env.NEXT_PUBLIC_RINO_BACKEND_ORIGIN || "").replace(/\/$/, "");
+  const response = await fetch(`${backend}/api/catalog-media/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
+    body: JSON.stringify({ data }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body?.result) {
+    const error = new Error(body?.error?.message || "Catalog media request failed");
+    error.details = body?.error?.details;
+    error.code = response.status === 503 ? "media-unavailable" : undefined;
+    throw error;
+  }
+  return body.result;
+}
+
 export async function uploadBookFiles(bookId, files, collection) {
-  const prepare = httpsCallable(functions, "prepareBookUpload");
   const results = await Promise.all(Object.entries(files).map(async ([kind, file]) => {
     const extension = file.name.split(".").pop().toLowerCase();
-    const { data } = await prepare({ bookId, collection, kind, extension, size: file.size });
+    const data = await catalogRequest("prepareBookUpload", { bookId, collection, kind, extension, size: file.size });
     const result = await fetch(data.url, { method: "PUT", body: file, headers: { "Content-Type": data.contentType } });
     if (!result.ok) throw new Error("Upload failed");
     return [kind, data.key];
@@ -141,11 +158,11 @@ export async function uploadBookFiles(bookId, files, collection) {
 }
 
 export const attachBookFiles = (bookId, files, changes, create, collection) =>
-  httpsCallable(functions, "attachBookFiles")({ bookId, files, changes, create, collection });
+  catalogRequest("attachBookFiles", { bookId, files, changes, create, collection });
 
 export async function getCatalogFile(bookId, kind, collection = "books") {
-  const result = await httpsCallable(functions, "getBookMedia")({ bookId, kind, collection });
-  return sourceUrl(result.data?.url);
+  const result = await catalogRequest("getBookMedia", { bookId, kind, collection });
+  return sourceUrl(result.url);
 }
 
 export async function mediaUrl(item, type, user, t, audio) {

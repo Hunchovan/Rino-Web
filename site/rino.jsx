@@ -15,6 +15,7 @@ import Detail from "./detail";
 import Cover from "./cover";
 import Admin from "./admin";
 import MpesaCheckout from "./mpesa-checkout";
+import { previewMode } from "./preview-mode.mjs";
 import { demoBook } from "./demo";
 import booksIllustration from "../assets/books.png";
 import subscriptionIllustration from "../assets/sub.png";
@@ -608,7 +609,8 @@ function Plans({ site }) {
         <span className="accent">{t("plans.eyebrow")}</span><h1>{t("plans.title")}</h1>
         <p>{summary ? t("plans.optionsFor", { title: summary.title }) : t("plans.compare")}</p>
         {config?.freeDays > 0 && <p>{t("plans.trialDays", { count: config.freeDays })}</p>}
-        {site.subscribed && summary?.standalone > 0 && <p><a className="button primary" href={purchaseUrl(summary.id)}>{t("plans.buyOnce")} · {money(summary.standalone, site.language)}</a></p>}
+        {previewMode && <p role="status">{t("plans.preview")}</p>}
+        {!previewMode && site.subscribed && summary?.standalone > 0 && <p><a className="button primary" href={purchaseUrl(summary.id)}>{t("plans.buyOnce")} · {money(summary.standalone, site.language)}</a></p>}
       </div>
       <Image src={subscriptionIllustration} alt="" sizes="(max-width: 700px) 85vw, 380px" />
     </header>
@@ -618,19 +620,19 @@ function Plans({ site }) {
       {plans.map(({ key, label, duration, price, discount, isCurrent }) => <section key={key}
         className={`panel ${isCurrent ? "current-plan" : key === "trimestral" ? "highlight-plan" : ""}`}>
         <div className="plan-price">
-          <h2>{label}</h2><strong>{money(price, site.language)}</strong>
+          <h2>{label}</h2>{!previewMode && <strong>{money(price, site.language)}</strong>}
           {duration && <p>{t("plans.per", { duration })}</p>}
-          {discount > 0 && <p>{t("plans.discount", { count: discount })}</p>}
+          {!previewMode && discount > 0 && <p>{t("plans.discount", { count: discount })}</p>}
         </div>
         <details><summary>{t("plans.summariesIncluded", { count: site.summaries.filter(item => supportsPlan(item, key)).length })}</summary>
           {site.summaries.filter(item => supportsPlan(item, key)).map(item => <p key={item.id}><Link href={itemPath(item)}>{item.title}</Link></p>)}</details>
         <details><summary>{t("plans.booksIncluded", { count: site.books.filter(item => supportsPlan(item, key)).length })}</summary>
           {site.books.filter(item => supportsPlan(item, key)).map(item => <p key={item.id}><Link href={itemPath(item)}>{item.title}</Link></p>)}</details>
         {isCurrent ? <button type="button" className="button neutral plan-action" disabled>{t("plans.current")}</button>
-          : site.user ? <button type="button" className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`}
+          : !previewMode && (site.user ? <button type="button" className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`}
             disabled={!Object.hasOwn(periods, normalizePlanId(key)) || price <= 0} onClick={() => setPaymentPlan({ key, label, price })}>
             {t("plans.continuePayment")}
-          </button> : <Link className="button primary plan-action" href={plansLogin}>{t("plans.signInToPay")}</Link>}
+          </button> : <Link className="button primary plan-action" href={plansLogin}>{t("plans.signInToPay")}</Link>)}
       </section>)}
       {unlistedCurrentPlans.map(({ key, label }) => <section key={key} className="panel current-plan">
         <h2>{label}</h2>
@@ -640,8 +642,8 @@ function Plans({ site }) {
     {site.user === null && <div className="plans-sign-in">
       <Link className="button primary" href={plansLogin}>{t("nav.signIn")}</Link>
     </div>}
-    <a href={termsPath}>{t("plans.information")}</a>
-    {site.user && paymentPlan && <MpesaCheckout key={site.user.uid} plan={paymentPlan} language={site.language} t={t}
+    {!previewMode && <a href={termsPath}>{t("plans.information")}</a>}
+    {!previewMode && site.user && paymentPlan && <MpesaCheckout key={site.user.uid} plan={paymentPlan} language={site.language} t={t}
       defaultPhone={site.profile.telefone || site.profile.phoneNumber} onClose={() => setPaymentPlan(null)} />}
   </main>;
 }

@@ -1,4 +1,6 @@
 {
+  "plans.preview": "Pré-visualização do Rino. Os pagamentos estão desativados.",
+  "admin.mediaUnavailable": "O serviço de ficheiros está indisponível. Verifica a configuração do R2 e do Firebase no servidor.",
   "plans.mpesaTitle": "Pagar subscrição com M‑Pesa",
   "plans.mpesaPhone": "Número M‑Pesa",
   "plans.mpesaPay": "Pedir pagamento",

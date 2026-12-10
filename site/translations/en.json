@@ -1,4 +1,6 @@
 {
+  "plans.preview": "Rino preview. Payments are disabled.",
+  "admin.mediaUnavailable": "The file service is unavailable. Check the R2 and Firebase server configuration.",
   "plans.mpesaTitle": "Pay subscription with M‑Pesa",
   "plans.mpesaPhone": "M‑Pesa number",
   "plans.mpesaPay": "Request payment",
