@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 export class MediaError extends Error {
   constructor(code, message, details) {
@@ -17,6 +15,7 @@ const types = {
   audio: { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg',
     wav: 'audio/wav', flac: 'audio/flac' },
 };
+const maxBytes = { cover: 10_000_000, epub: 10_000_000, audio: 100_000_000 };
 const collections = new Set(['books', 'resumos', 'resumos_rascunhos']);
 const contentRoles = new Set([
   'admin', 'administrador', 'manager', 'gestor', 'super_admin', 'super administrador',
@@ -97,7 +96,7 @@ function isPublic(data) {
   return date <= new Date();
 }
 
-export function catalogMedia({ db, bucket, storage, origin }) {
+export function catalogMedia({ db, storage, origin }) {
   const makeCoverUrl = (collection, id, revision) =>
     origin + '/api/catalog-media/catalogCover?' + new URLSearchParams({ collection, id, revision });
   return {
@@ -106,14 +105,11 @@ export function catalogMedia({ db, bucket, storage, origin }) {
       requireEditor(request, profile);
       const { kind, extension, size } = request.data;
       const contentType = fileType(kind, extension);
-      if (!contentType || !Number.isSafeInteger(size) || size <= 0 || size > 5 * 1024 ** 3) {
+      if (!contentType || !Number.isSafeInteger(size) || size <= 0 || size > maxBytes[kind]) {
         throw new MediaError('invalid-argument', 'Ficheiro invÃ¡lido.');
       }
       const key = `${collection}/${book.id}/${uid}/${kind}-${randomUUID()}.${extension}`;
-      const url = await getSignedUrl(storage(), new PutObjectCommand({
-        Bucket: bucket(), Key: key, ContentType: contentType, ContentLength: size,
-      }), { expiresIn: 900, signableHeaders: new Set(['content-type', 'content-length']) });
-      return { url, key, contentType };
+      return storage.prepare(kind, key);
     },
 
     attachBookFiles: async request => {
@@ -134,15 +130,14 @@ export function catalogMedia({ db, bucket, storage, origin }) {
       const keys = {};
       const flags = {};
       const prefix = `${collection}/${book.id}/${uid}/`;
-      const s3 = Object.keys(files).length ? storage() : null;
       await Promise.all(Object.entries(files).map(async ([kind, key]) => {
         const match = typeof key === 'string' && key.startsWith(prefix) &&
           /^(cover|epub|audio)-[a-f0-9-]{36}\.([a-z0-9]+)$/.exec(key.slice(prefix.length));
         if (!match || match[1] !== kind || !fileType(kind, match[2])) {
           throw new MediaError('invalid-argument', 'ReferÃªncia de ficheiro invÃ¡lida.');
         }
-        const object = await s3.send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
-        if (object.ContentType !== fileType(kind, match[2]) || !object.ContentLength) {
+        const object = await storage.inspect(kind, key);
+        if (!Number.isSafeInteger(object?.bytes) || object.bytes <= 0 || object.bytes > maxBytes[kind]) {
           throw new MediaError('failed-precondition', 'O envio do ficheiro nÃ£o foi confirmado.');
         }
         keys[kind] = key;
@@ -152,7 +147,11 @@ export function catalogMedia({ db, bucket, storage, origin }) {
           flags.hasUploadedCover = true;
         } else {
           flags[kind === 'epub' ? 'hasUploadedEpub' : 'hasUploadedAudio'] = true;
-          if (kind === 'audio') flags.audioDuration = Math.ceil(seconds / 60);
+          if (kind === 'audio') {
+            const duration = Number(object.duration);
+            flags.audioDurationSeconds = duration > 0 && Number.isFinite(duration) ? Math.ceil(duration) : seconds;
+            flags.audioDuration = Math.ceil(flags.audioDurationSeconds / 60);
+          }
           if (collection !== 'books') {
             flags[kind === 'epub' ? 'hasPdf' : 'hasAudio'] = true;
             keys[kind === 'epub' ? 'pdfKey' : 'audioKey'] = key;
@@ -198,8 +197,7 @@ export function catalogMedia({ db, bucket, storage, origin }) {
       if (typeof key !== 'string' || !key.startsWith(`${collection}/${book.id}/`)) {
         throw new MediaError('not-found', 'Ficheiro indisponÃ­vel.');
       }
-      const url = await getSignedUrl(storage(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: 3600 });
-      return { url };
+      return { url: storage.download(kind, key, 3600) };
     },
 
     catalogCover: async request => {
@@ -215,8 +213,7 @@ export function catalogMedia({ db, bucket, storage, origin }) {
       if (!doc.exists || !isPublic(doc.data()) || typeof key !== 'string' || !key.startsWith(`${collection}/${id}/`)) {
         return new Response(null, { status: 404 });
       }
-      const Command = request.method === 'HEAD' ? HeadObjectCommand : GetObjectCommand;
-      const url = await getSignedUrl(storage(), new Command({ Bucket: bucket(), Key: key }), { expiresIn: 900 });
+      const url = storage.download('cover', key, 900);
       return new Response(null, { status: 302, headers: { Location: url, 'Cache-Control': 'public, max-age=120' } });
     },
   };

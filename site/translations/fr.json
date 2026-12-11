@@ -1,6 +1,6 @@
 {
   "plans.preview": "Aperçu de Rino. Les paiements sont désactivés.",
-  "admin.mediaUnavailable": "Le service de fichiers est indisponible. Vérifiez la configuration de R2 et Firebase sur le serveur.",
+  "admin.mediaUnavailable": "Le service de fichiers est indisponible. Vérifiez la configuration de Cloudinary et Firebase sur le serveur.",
   "plans.mpesaTitle": "Payer l’abonnement avec M‑Pesa",
   "plans.mpesaPhone": "Numéro M‑Pesa",
   "plans.mpesaPay": "Demander le paiement",
@@ -205,7 +205,7 @@
   "plans.discount": "Réduction de {count} %",
   "plans.summariesIncluded": "{count} résumés inclus",
   "plans.continuePayment": "Continuer vers le paiement",
-  "plans.signInToPay": "Se connecter pour payer",
+  "plans.signInToJoin": "Se connecter pour s’abonner",
   "plans.information": "Informations sur les abonnements",
   "profile.updated": "Profil mis à jour.",
   "profile.updateError": "Impossible de mettre à jour le profil.",

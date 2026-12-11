@@ -1,6 +1,6 @@
 {
   "plans.preview": "Pré-visualização do Rino. Os pagamentos estão desativados.",
-  "admin.mediaUnavailable": "O serviço de ficheiros está indisponível. Verifica a configuração do R2 e do Firebase no servidor.",
+  "admin.mediaUnavailable": "O serviço de ficheiros está indisponível. Verifica a configuração do Cloudinary e do Firebase no servidor.",
   "plans.mpesaTitle": "Pagar subscrição com M‑Pesa",
   "plans.mpesaPhone": "Número M‑Pesa",
   "plans.mpesaPay": "Pedir pagamento",
@@ -205,7 +205,7 @@
   "plans.discount": "Desconto de {count}%",
   "plans.summariesIncluded": "{count} resumos incluídos",
   "plans.continuePayment": "Continuar para pagamento",
-  "plans.signInToPay": "Entrar para pagar",
+  "plans.signInToJoin": "Entrar para aderir",
   "plans.information": "Informações sobre subscrições",
   "profile.updated": "Perfil atualizado.",
   "profile.updateError": "Não foi possível atualizar o perfil.",

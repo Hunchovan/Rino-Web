@@ -1,6 +1,6 @@
 {
   "plans.preview": "Rino preview. Payments are disabled.",
-  "admin.mediaUnavailable": "The file service is unavailable. Check the R2 and Firebase server configuration.",
+  "admin.mediaUnavailable": "The file service is unavailable. Check the Cloudinary and Firebase server configuration.",
   "plans.mpesaTitle": "Pay subscription with M‑Pesa",
   "plans.mpesaPhone": "M‑Pesa number",
   "plans.mpesaPay": "Request payment",
@@ -205,7 +205,7 @@
   "plans.discount": "{count}% discount",
   "plans.summariesIncluded": "{count} summaries included",
   "plans.continuePayment": "Continue to payment",
-  "plans.signInToPay": "Sign in to pay",
+  "plans.signInToJoin": "Sign in to subscribe",
   "plans.information": "Subscription information",
   "profile.updated": "Profile updated.",
   "profile.updateError": "Couldn't update the profile.",

@@ -572,7 +572,11 @@ function Plans({ site }) {
     return onSnapshot(doc(db, "subscription_config", "settings"), result => setConfig(result.data() || null), () => setConfig(null));
   }, []);
   const summary = site.summaries.find(item => item.id === target);
-  const plansLogin = loginPath(target ? `/planos?resumo=${encodeURIComponent(target)}` : "/planos");
+  const plansPath = target ? `/planos?resumo=${encodeURIComponent(target)}` : "/planos";
+  useEffect(() => {
+    if (!config || !location.hash.startsWith("#plano-")) return;
+    document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "nearest" });
+  }, [config]);
   const periods = {
     mensal: { label: t("plans.monthly"), duration: t("plans.month"), months: 1 },
     trimestral: { label: t("plans.quarterly"), duration: t("plans.threeMonths"), months: 3 },
@@ -617,7 +621,7 @@ function Plans({ site }) {
     {config === undefined ? <p>{t("plans.loading")}</p> : config === null ? <p>{t("plans.error")}</p>
       : plans.length === 0 && !unlistedCurrentPlans.length ? <p>{t("plans.empty")}</p> : null}
     {(plans.length > 0 || unlistedCurrentPlans.length > 0) && <div className="plan-grid">
-      {plans.map(({ key, label, duration, price, discount, isCurrent }) => <section key={key}
+      {plans.map(({ key, label, duration, price, discount, isCurrent }) => <section key={key} id={`plano-${encodeURIComponent(key)}`}
         className={`panel ${isCurrent ? "current-plan" : key === "trimestral" ? "highlight-plan" : ""}`}>
         <div className="plan-price">
           <h2>{label}</h2>{!previewMode && <strong>{money(price, site.language)}</strong>}
@@ -629,18 +633,19 @@ function Plans({ site }) {
         <details><summary>{t("plans.booksIncluded", { count: site.books.filter(item => supportsPlan(item, key)).length })}</summary>
           {site.books.filter(item => supportsPlan(item, key)).map(item => <p key={item.id}><Link href={itemPath(item)}>{item.title}</Link></p>)}</details>
         {isCurrent ? <button type="button" className="button neutral plan-action" disabled>{t("plans.current")}</button>
-          : !previewMode && (site.user ? <button type="button" className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`}
+          : site.user === null ? <Link className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`}
+            href={loginPath(`${plansPath}#plano-${encodeURIComponent(key)}`)}>
+            {previewMode ? t("nav.signIn") : t("plans.signInToJoin")}
+          </Link>
+          : !previewMode && site.user && <button type="button" className={`button plan-action ${key === "trimestral" ? "gold" : "primary"}`}
             disabled={!Object.hasOwn(periods, normalizePlanId(key)) || price <= 0} onClick={() => setPaymentPlan({ key, label, price })}>
             {t("plans.continuePayment")}
-          </button> : <Link className="button primary plan-action" href={plansLogin}>{t("plans.signInToPay")}</Link>)}
+          </button>}
       </section>)}
       {unlistedCurrentPlans.map(({ key, label }) => <section key={key} className="panel current-plan">
         <h2>{label}</h2>
         <button type="button" className="button neutral plan-action" disabled>{t("plans.current")}</button>
       </section>)}
-    </div>}
-    {site.user === null && <div className="plans-sign-in">
-      <Link className="button primary" href={plansLogin}>{t("nav.signIn")}</Link>
     </div>}
     {!previewMode && <a href={termsPath}>{t("plans.information")}</a>}
     {!previewMode && site.user && paymentPlan && <MpesaCheckout key={site.user.uid} plan={paymentPlan} language={site.language} t={t}

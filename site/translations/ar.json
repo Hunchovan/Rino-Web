@@ -1,6 +1,6 @@
 {
   "plans.preview": "معاينة رينو. المدفوعات معطلة.",
-  "admin.mediaUnavailable": "خدمة الملفات غير متاحة. تحقق من إعدادات R2 وFirebase على الخادم.",
+  "admin.mediaUnavailable": "خدمة الملفات غير متاحة. تحقق من إعدادات Cloudinary وFirebase على الخادم.",
   "plans.mpesaTitle": "دفع الاشتراك بواسطة M‑Pesa",
   "plans.mpesaPhone": "رقم M‑Pesa",
   "plans.mpesaPay": "طلب الدفع",
@@ -205,7 +205,7 @@
   "plans.discount": "خصم بنسبة {count}٪",
   "plans.summariesIncluded": "{count} ملخصات مشمولة",
   "plans.continuePayment": "المتابعة إلى الدفع",
-  "plans.signInToPay": "سجّل الدخول للدفع",
+  "plans.signInToJoin": "سجّل الدخول للاشتراك",
   "plans.information": "معلومات الاشتراك",
   "profile.updated": "تم تحديث الملف الشخصي.",
   "profile.updateError": "تعذر تحديث الملف الشخصي.",

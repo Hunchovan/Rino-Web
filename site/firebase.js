@@ -150,7 +150,10 @@ export async function uploadBookFiles(bookId, files, collection) {
   const results = await Promise.all(Object.entries(files).map(async ([kind, file]) => {
     const extension = file.name.split(".").pop().toLowerCase();
     const data = await catalogRequest("prepareBookUpload", { bookId, collection, kind, extension, size: file.size });
-    const result = await fetch(data.url, { method: "PUT", body: file, headers: { "Content-Type": data.contentType } });
+    const body = new FormData();
+    for (const [field, value] of Object.entries(data.fields)) body.append(field, value);
+    body.append("file", file);
+    const result = await fetch(data.url, { method: "POST", body });
     if (!result.ok) throw new Error("Upload failed");
     return [kind, data.key];
   }));

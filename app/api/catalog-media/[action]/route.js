@@ -1,4 +1,4 @@
-import { S3Client } from "@aws-sdk/client-s3";
+import { cloudinaryStorage } from "../cloudinary.mjs";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -20,20 +20,19 @@ let backend;
 
 function getBackend() {
   if (backend) return backend;
-  const { FIREBASE_SERVICE_ACCOUNT_JSON, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME } = process.env;
-  if (!FIREBASE_SERVICE_ACCOUNT_JSON || !R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET_NAME) {
+  const { FIREBASE_SERVICE_ACCOUNT_JSON, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
+  if (!FIREBASE_SERVICE_ACCOUNT_JSON || !CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
     throw new MediaError("unavailable", "O serviço de ficheiros precisa de configuração no servidor.");
   }
   const name = "rino-catalog-media";
   const app = getApps().find(candidate => candidate.name === name) ??
     initializeApp({ credential: cert(JSON.parse(FIREBASE_SERVICE_ACCOUNT_JSON)) }, name);
-  const r2 = new S3Client({
-    region: "auto",
-    endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
-    requestChecksumCalculation: "WHEN_REQUIRED",
+  const storage = cloudinaryStorage({
+    cloudName: CLOUDINARY_CLOUD_NAME,
+    apiKey: CLOUDINARY_API_KEY,
+    apiSecret: CLOUDINARY_API_SECRET,
   });
-  backend = { app, db: getFirestore(app), bucket: () => R2_BUCKET_NAME, storage: () => r2 };
+  backend = { app, db: getFirestore(app), storage };
   return backend;
 }
 

@@ -10,8 +10,6 @@
     "start": "next start --hostname localhost --port 8080"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1188.0",
-    "@aws-sdk/s3-request-presigner": "^3.1188.0",
     "epubjs": "^0.3.93",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.6.0",
